@@ -181,13 +181,14 @@ Postgres answers this with `Index Scan using question_created_at_id_idx`, `Index
 7. **The seed's rows are millisecond-precise; real rows are not.** That is exactly why the cursor carries Postgres-formatted microsecond text. Our microsecond test rows (`.000001Z`, `.000002Z`...) prove it.
 8. **A possible pre-existing issue, not verified and not fixed here.** The *admin* lists' cursors carry a JavaScript `Date` (millisecond precision). If Postgres stores microseconds for those rows, several rows created in the same millisecond could be skipped or repeated at a page boundary. It is worth a test of its own; it is outside T-30.
 9. **Behaviour we accept and have documented.** No "jump to page N". A relevance-sorted search can repeat or miss a question that is edited while you page, because its rank can change. `total` is still a second query.
+10. **"Validated" was only half true: shape is not value.** The first cursor check used patterns (`\d{2}` for a month, `\d+` for a rank). A cursor with month 13, February 30, hour 25 or a rank of `1e39` matches those patterns, so it reached `::timestamptz` / `::float4`, and **Postgres answered with an error: the API returned a 500** (we proved this with 8 inputs after a review pointed at it, then confirmed in `psql` that each really is a database error). The tests had not caught it because every "hostile" input was malformed *in shape*, and one property case (`'2026-02-30T00:00:00.000001Z'.trim() + 'x'`) failed on the trailing `x`, not on the date, so it never tested an impossible date at all. The fix validates the value too: the date must survive a round trip through a real calendar, and the rank must stay finite after rounding to a 4-byte float. Lesson: for each check, ask *"which input passes this check and still breaks the thing behind it?"* and write that input. This is the same class this repo already ranked a Medium finding (a NUL byte, or a non-UUID token subject, reaching Postgres).
 
 ---
 
 ## How to verify it yourself
 
 ```bash
-npm test -w @qb/api -- pagination.cursor     # 34 tests: no gaps, no repeats, no leaks, hostile cursors
+npm test -w @qb/api -- pagination.cursor     # 42 tests: no gaps, no repeats, no leaks, 22 hostile cursors
 npm test -w @qb/api -- properties            # the cursor codec
 npm test -w @qb/web                          # list, Pagination, filters
 npm run e2e -w @qb/web                       # a real browser steps Next/Previous against the real API
@@ -216,4 +217,6 @@ curl -s -b cookies 'http://localhost:3000/api/questions?cursor=garbage'       # 
 11. How would you prove, with a test, that no question appears twice while someone adds a new question mid-paging? (Hint: which assertion in `pagination.cursor.test.ts` does this?)
 12. Our first cursor version passed every test and was still wrong. How did we find out, and what would you do on your next change to catch the same thing earlier?
 
-**Where to look to check your answers:** 1 → "The problem in plain words" and `docs/perf.md`; 2, 5, 6 → Decision 2; 3 → Decision 1; 4 → Decision 1 "How to detect"; 7 → "How it was built" step 3 and `docs/perf.md`; 8 → Decision 3; 9, 10 → Decision 4 and "Gotchas" 9; 11 → the "added or removed while you page" test; 12 → "Gotchas" 1.
+13. `["2026-02-30T00:00:00.000000Z", "<a valid uuid>"]` matches the cursor's format pattern. What happened before the fix, why, and what two things does the codec check now? Why did a test with "February 30" in it still not catch the bug at first?
+
+**Where to look to check your answers:** 1 → "The problem in plain words" and `docs/perf.md`; 2, 5, 6 → Decision 2; 3 → Decision 1; 4 → Decision 1 "How to detect"; 7 → "How it was built" step 3 and `docs/perf.md`; 8 → Decision 3; 9, 10 → Decision 4 and "Gotchas" 9; 11 → the "added or removed while you page" test; 12 → "Gotchas" 1; 13 → "Gotchas" 10.

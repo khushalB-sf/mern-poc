@@ -298,7 +298,7 @@ describe('a cursor cannot reveal a hidden question (SEC-04)', () => {
 });
 
 describe('a hostile or stale cursor is a clean 400', () => {
-  const bad: [string, string][] = [
+  const bad: [string, string, string?][] = [
     ['not base64 at all', '%%%not-base64%%%'],
     ['empty', ''],
     ['JSON that is not an array', Buffer.from('{"a":1}').toString('base64url')],
@@ -313,9 +313,21 @@ describe('a hostile or stale cursor is a clean 400', () => {
     ['negative rank', cursorOf(['-1', AT0, UUID0])],
     ['NaN rank', cursorOf(['NaN', AT0, UUID0])],
     ['over-long', 'A'.repeat(401)],
+    // Well-formed text that is an IMPOSSIBLE value: the shape check passes, so only a value check can refuse it.
+    ['month 13', cursorOf(['2026-13-01T00:00:00.000000Z', UUID0])],
+    ['February 30', cursorOf(['2026-02-30T00:00:00.000000Z', UUID0])],
+    ['hour 25', cursorOf(['2026-03-01T25:00:00.000000Z', UUID0])],
+    ['minute 61', cursorOf(['2026-03-01T00:61:00.000000Z', UUID0])],
+    ['second 61', cursorOf(['2026-03-01T00:00:61.000000Z', UUID0])],
+    ['year 0000', cursorOf(['0000-03-01T00:00:00.000000Z', UUID0])],
+    ['rank beyond float4 (1e39)', cursorOf(['1e39', AT0, UUID0]), 'q=cache'],
+    ['rank with 60 digits', cursorOf(['9'.repeat(60), AT0, UUID0]), 'q=cache'],
   ];
-  it.each(bad)('%s', async (_name, raw) => {
-    const res = await get(world.users.admin.id, `/api/questions?cursor=${encodeURIComponent(raw)}`);
+  it.each(bad)('%s', async (_name, raw, extra) => {
+    const res = await get(
+      world.users.admin.id,
+      `/api/questions?${extra ? `${extra}&` : ''}cursor=${encodeURIComponent(raw)}`,
+    );
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBeTruthy();
     expect(JSON.stringify(res.body)).not.toMatch(/prisma|postgres|syntax|stack/i); // no internals leak

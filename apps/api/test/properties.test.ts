@@ -233,7 +233,13 @@ describe('question-list cursor', () => {
     const at = '2026-02-01T00:00:00.000001Z';
     for (const parts of [
       [`${at}'--`, id],
-      ['2026-02-30T00:00:00.000001Z '.trim() + 'x', id],
+      // Well-formed but IMPOSSIBLE (these match the shape pattern, so only a value check can refuse them).
+      ['2026-02-30T00:00:00.000001Z', id],
+      ['2026-13-01T00:00:00.000001Z', id],
+      ['2026-03-01T25:00:00.000001Z', id],
+      ['1e39', at, id],
+      ['9'.repeat(60), at, id],
+      ['1e-60', at, id],
       ['NaN', at, id],
       ['Infinity', at, id],
       ['-0.5', at, id],
