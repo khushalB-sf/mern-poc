@@ -24,6 +24,7 @@
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { loadConfig } from '../src/config/env.js';
+import { questionCursor } from '../src/http/cursor.js';
 import { createDb, type Db, type Queryable } from '../src/db/prisma.js';
 import { Prisma } from '../src/generated/prisma/client.js';
 import {
@@ -121,6 +122,19 @@ async function main() {
   const react = await resolveTagGroups(db, ['technology:react']);
 
   const base = { tagGroups: [], limit: 20, offset: 0 } satisfies Partial<SearchFilters>;
+
+  // Cursors for the same positions the offset scenarios reach, so offset and cursor can be compared like for like.
+  // Deep position: the key of the row just before offset 9,980 (newest first, admin sees every live row).
+  const [deepRow] = await db.$queryRaw<{ at: string; id: string }[]>`
+    SELECT to_char(q.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, q.id
+    FROM question q WHERE q.deleted_at IS NULL
+    ORDER BY q.created_at DESC, q.id DESC OFFSET ${9_979}::int LIMIT 1`;
+  const deepCursor = deepRow ? { at: deepRow.at, id: deepRow.id } : undefined;
+  // Keyword position: whatever the real first page of the search hands out as nextCursor.
+  const firstKeywordPage = await searchQuestions(db, reader, { ...base, q: 'cache' });
+  const keywordCursor = firstKeywordPage.nextCursor
+    ? questionCursor.parse(firstKeywordPage.nextCursor)
+    : undefined;
   const scenarios: { name: string; who: Actor; f: SearchFilters }[] = [
     { name: 'newest first (reader)', who: reader, f: { ...base } },
     { name: 'keyword "cache" (reader)', who: reader, f: { ...base, q: 'cache' } },
@@ -133,6 +147,29 @@ async function main() {
     // Offset cost needs a user who can SEE more than the offset (a reader sees ~70% of the rows), so use the admin.
     { name: 'page 1, offset 0 (admin)', who: admin, f: { ...base } },
     { name: 'deep page, offset 9980 (admin)', who: admin, f: { ...base, offset: 9_980 } },
+    ...(deepCursor
+      ? [
+          {
+            name: 'deep page, SAME position via cursor (admin)',
+            who: admin,
+            f: { ...base, cursor: deepCursor },
+          },
+        ]
+      : []),
+    {
+      name: 'keyword "cache", page 2 via offset 20 (reader)',
+      who: reader,
+      f: { ...base, q: 'cache', offset: 20 },
+    },
+    ...(keywordCursor
+      ? [
+          {
+            name: 'keyword "cache", page 2 via cursor (reader)',
+            who: reader,
+            f: { ...base, q: 'cache', cursor: keywordCursor },
+          },
+        ]
+      : []),
   ];
 
   const planLog: string[] = [];
