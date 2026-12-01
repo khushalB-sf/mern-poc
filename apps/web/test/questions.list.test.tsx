@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { baseHandlers, mockApi, page, question, renderApp } from './helpers';
+import { CATEGORIES, baseHandlers, mockApi, page, question, renderApp } from './helpers';
 
 const resultCount = () =>
   within(screen.getByRole('region', { name: 'Results' })).getByRole('status');
@@ -60,6 +60,30 @@ describe('question list', () => {
     await userEvent.click(chip);
     await waitFor(() => expect(router.state.location.search).toBe(''));
     expect(screen.getByRole('checkbox', { name: 'React' })).not.toBeChecked();
+  });
+
+  it('a Learning module filter appears with no special code, sends the tag, and its chip names the module', async () => {
+    const learning = {
+      slug: 'learning-module',
+      name: 'Learning module',
+      tags: [
+        { value: '1.2', label: '1.2 Project structure and configuration' },
+        { value: '1.10', label: '1.10 Authorization' },
+      ],
+    };
+    const calls = mockApi({
+      ...baseHandlers,
+      'GET /api/tags': { body: { categories: [...CATEGORIES, learning] } },
+      'GET /api/questions': { body: page([question()]) },
+    });
+    const { router } = renderApp('/');
+    await screen.findByRole('link', { name: /rate limiter/ });
+    await userEvent.click(screen.getByRole('checkbox', { name: '1.10 Authorization' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?tags=learning-module%3A1.10'));
+    expect(
+      await screen.findByRole('button', { name: /1\.10 Authorization\s*Remove filter/ }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(calls.at(-1)!.path).toContain('tags=learning-module%3A1.10'));
   });
 
   it('debounces typing into a single request and keeps Back history clean (replace)', async () => {

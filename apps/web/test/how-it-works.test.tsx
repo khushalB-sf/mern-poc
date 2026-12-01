@@ -15,6 +15,7 @@ const TAB_LABELS = [
   'Start here',
   'Feature by feature',
   'Learning path',
+  '201 path',
   'Roles',
   'Grants',
   'The decision',

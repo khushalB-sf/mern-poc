@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { DECISION_AREAS } from './decisions';
 import { APPROACHES, SECURITY_ROWS } from './engineering';
 import { FEATURE_ROWS, PATH_STAGES, QUESTIONS } from './learningPath';
+import { MODULES_201, STAGES_201, countByStatus, type Status201 } from './path201';
 
 const th = 'px-3 py-2 font-medium';
 
@@ -175,6 +176,103 @@ export function PathPanel() {
           ))}
         </ul>
       </section>
+    </Detail>
+  );
+}
+
+/** A word, not a colour, carries the status; the symbol is only a scanning aid. */
+const STATUS_MARK: Record<Status201, string> = {
+  Built: '●',
+  Partly: '◐',
+  Planned: '○',
+  'Not applicable': '–',
+};
+
+/** The app through the "React to Full Stack 201" path: each of the 43 modules, how much of it is built, and what is missing. */
+export function Path201Panel() {
+  const count = countByStatus();
+  return (
+    <Detail>
+      <section aria-labelledby="p201-how">
+        <h3 id="p201-how" className="text-lg font-semibold">
+          How to read this page
+        </h3>
+        <p className="mt-2 max-w-3xl text-sm text-ink-soft">
+          Each row is one 201 module. It is <b>Built</b> only when every topic of that module is
+          covered or does not apply. <b>Partly</b> means some topics are covered and some are
+          missing, and the note says which. <b>Planned</b> means nothing is built yet. Every path
+          listed is a real file in this repository, and a test fails if one is renamed or removed,
+          so this table cannot quietly go stale. Each gap names the task that closes it.
+        </p>
+        <ul aria-label="Status summary" className="mt-3 flex flex-wrap gap-2 text-sm">
+          {(Object.keys(count) as Status201[]).map((st) => (
+            <li key={st} className="rounded-full border border-line px-3 py-1">
+              <span aria-hidden="true">{STATUS_MARK[st]} </span>
+              {st}: <b>{count[st]}</b>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {STAGES_201.map(({ stage, title }) => (
+        <section key={stage} aria-labelledby={`p201-stage-${stage}`}>
+          <h3 id={`p201-stage-${stage}`} className="text-lg font-semibold">
+            Stage {stage} · {title}
+          </h3>
+          <div className="mt-3 overflow-x-auto rounded-md border border-line bg-surface">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Stage {stage} modules with their status</caption>
+              <thead>
+                <tr className="border-b border-line text-ink-soft">
+                  {[
+                    'Module',
+                    'Status',
+                    'Where it lives in this app',
+                    'What is covered, what is missing',
+                  ].map((h) => (
+                    <th key={h} scope="col" className={th}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {MODULES_201.filter((m) => m.stage === stage).map((m) => (
+                  <tr key={m.id} className="border-b border-line align-top last:border-b-0">
+                    <th scope="row" className="px-3 py-2 font-medium">
+                      {m.id} {m.title}
+                    </th>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span aria-hidden="true">{STATUS_MARK[m.status]} </span>
+                      {m.status}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-xs text-ink-soft">
+                      {m.evidence.length === 0 ? (
+                        <span className="font-sans">nothing yet</span>
+                      ) : (
+                        <ul className="space-y-1">
+                          {m.evidence.map((e) => (
+                            <li key={e} className="break-all">
+                              {e}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-ink-soft">
+                      {m.note}
+                      {m.tasks.length > 0 && (
+                        <span className="mt-1 block text-xs">
+                          Closed by <b>{m.tasks.join(', ')}</b>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
     </Detail>
   );
 }
