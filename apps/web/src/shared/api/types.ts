@@ -29,7 +29,8 @@ export interface Question {
 
 export interface QuestionPage {
   items: Question[];
-  page: { limit: number; offset: number; total: number };
+  /** `nextCursor` is null on the last page. `offset` is deprecated and always 0 when paging by cursor. */
+  page: { limit: number; offset: number; total: number; nextCursor: string | null };
 }
 
 export interface TagCategory {
