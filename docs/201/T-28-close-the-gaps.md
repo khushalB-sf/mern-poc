@@ -102,3 +102,44 @@ Everything except one case stayed in single-digit milliseconds at 10,000 rows. T
 
 ### Duplicate check (the `enable_seqscan = off` decision, re-measured)
 `findSimilarQuestions` forces Postgres to use the trigram index (`SET LOCAL enable_seqscan = off`) because the planner under-estimates how many rows the `%` operator matches and picks a slow sequential scan (72 ms vs 5.7 ms at 5k, measured earlier). Re-measured with the force on: **p50 5.7 ms at 5k (matches the earlier 5.7 ms) and 6.9 ms at 10k.** The cost grows slowly, so forcing the index is still the right call at this size. We did **not** re-measure the *unforced* plan at 10k; `docs/perf.md` says so instead of inventing a number.
+
+---
+
+## 3. Write `docs/verification.md`: every requirement verified, or honestly not
+
+### What
+One file, [`docs/verification.md`](../verification.md), listing each requirement from `docs/01-requirements-analysis.md` with a **verdict** and the **evidence**: which test file or command, run on which day, on which commit.
+
+### Why
+Before this, the docs said things like "R-07 CI: not built" (it was built), "T-24 not started" (it existed) and "5,004 questions" (the seed makes 1,507). Nobody was lying: the code moved faster than the sentences about it. A verification report fixes that by forcing a re-check, and it answers the question a reviewer asks first: *"how do you know?"*
+
+### How (the method you can reuse on any project)
+1. **Run everything once, on one commit, and save the raw output.** We ran lint, typecheck, API tests, web tests, both builds and the Playwright journeys, writing the test results to JSON so we could count per file.
+2. **Map requirement to evidence by reading the tests**, not by trusting the old traceability table. The requirement IDs (SEC-04, AUTH-03...) are in many test titles, which makes this a search. Where an ID is *not* in a title, say so ("file level") instead of pretending the match is exact.
+3. **Give each row exactly one honest verdict**:
+
+   | Verdict | Meaning |
+   |---|---|
+   | Verified | something ran today and passed |
+   | Superseded | the requirement changed later (FR-10: a reviewer now *decides*, they no longer edit) |
+   | Not built | decided and documented as not done (row-level security) |
+   | Partially verified | e.g. CI: it ran, but green is unconfirmed |
+   | Not verified | we did not run it; reason given |
+
+4. **Verify the hardest, most environment-dependent claim for real.** "It starts with `docker compose up` from a clean clone" is the one people skip. We cloned into a new folder, gave it **a different compose project name (`-p qbverify`) and different ports**, started it, checked health, migrations, the seed count and a login, then `down -v --rmi local`. Because the project name differs, `down -v` could only delete *that* project's volume. The stack that was already running was untouched, and we checked it afterwards.
+5. **Do not leave a skip as a skip when you can run it.** One API test was skipped because it needs a Redis server. We started a throwaway Redis container, ran just that file (3 tests passed), and removed the container.
+
+### Decisions and rejected alternatives
+| Decision | Rejected | Why |
+|---|---|---|
+| Verdicts are only "Verified" when run today on a named commit | Copy the old "verified by" column | The old column said what *would* verify something, not that it had just been run. |
+| Mark FR-10 **Superseded**, not "Failed" | Mark it failed, or silently drop it | The requirement was deliberately changed (document §9). A failed mark would hide a decision; a silent drop would hide the history. |
+| Say "CI green is unconfirmed" | Say "CI passes" because every step passes locally | CI's green is a fact about GitHub, not about our laptop. We can only claim it after it runs there. |
+| Clean clone under another project name and ports | `docker compose down -v` in the working repo, or reuse the running stack | `down -v` in the working directory would have deleted the developer's real database. Never test destructive steps on the thing you are protecting. |
+| List the 6 remaining high advisories as "not verified / accepted" | Hide them or `--force` them away | A known, explained gap is honest; a forced major upgrade without tests is a new risk. |
+
+### Gotchas
+- A test file passing does not prove the *right* thing passed. For rows mapped "at file level" we say so, so a reader knows the match is topical, not exact.
+- Compose project names matter: `docker compose -p NAME` prefixes containers, networks and volumes. Two stacks with the same project name share volumes and will fight over them.
+- `docker compose down -v --rmi local` removes the images built for the project. It does not remove shared layers other images still use.
+- Your own safety checks can fire on you. The perf script refused to run on my first database names; I changed the *rule* (name must contain `_perf`), not the check.
