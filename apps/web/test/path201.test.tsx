@@ -8,7 +8,6 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { LEARNING_MODULES } from '../../api/src/seed/learning201';
 import {
   MODULES_201,
   STAGES_201,
@@ -21,7 +20,12 @@ import { baseHandlers, mockApi, renderApp } from './helpers';
 const REPO = resolve(__dirname, '../../..');
 
 describe('the 201 data', () => {
-  it('lists the same 43 modules, in the same order and with the same titles, as the API catalogue', () => {
+  it('lists the same 43 modules, in the same order and with the same titles, as the API catalogue', async () => {
+    // Loaded by PATH at run time, not imported: the web Docker image contains only apps/web, and its build type-checks
+    // this folder, so a static import of an API file would break the image build (it did, until this was changed).
+    const { LEARNING_MODULES } = (await import(
+      /* @vite-ignore */ resolve(REPO, 'apps/api/src/seed/learning201.ts')
+    )) as { LEARNING_MODULES: { id: string; title: string }[] };
     expect(MODULES_201.map((m) => [m.id, m.title])).toEqual(
       LEARNING_MODULES.map((m) => [m.id, m.title]),
     );
