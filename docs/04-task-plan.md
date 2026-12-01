@@ -1,6 +1,6 @@
 # Stage 4 — Task Breakdown and Roadmap
 
-Status: **Plan approved and mostly executed. This is the original plan, kept as the traceability baseline; the live status of each task (with evidence) is `05-progress.md`. At 2026-10-16: T-01..T-19, T-21..T-23 done; T-20 partial (5k only); T-26 partial; T-24 (CI), T-25 (Playwright) and T-27 (final verification) not started. Differences between this plan and the build are marked "Built:" in the rows and tables below.**
+Status: **Plan approved and executed. This is the original plan, kept as the traceability baseline; the live status of each task (with evidence) is `05-progress.md`, and the requirement-by-requirement check is `verification.md`. At 2026-12-01: T-01..T-27 done (T-20 at 10k rows, T-24 CI written and fixed after its first red run, T-25 Playwright, T-27 verification report). Differences between this plan and the build are marked "Built:" in the rows and tables below. The 201 learning-path tasks (T-28 onward) are listed at the end of this file.**
 Complexity: S ≈ <½ day, M ≈ ½–1 day, L ≈ 1–2 days (midpoints 0.25 / 0.75 / 1.5).
 
 **Honest budget check.** Summing midpoints: core backend + docs (T-01–T-18, T-20, T-26, T-27) ≈ 15 days; UI (T-19, T-21, T-22) ≈ 4 more; extras (T-23–T-25) ≈ 1.5 more. That is ≈ 20 working days human-paced. The brief says "2-week solo", which I read as 10 working days. **The full plan does not fit 10 days without cuts or without leaning on generated code (which compresses typing, not understanding or verification).** See "Scope cuts" below, and tell me the real budget.
@@ -37,7 +37,7 @@ Requirement IDs refer to `01-requirements-analysis.md`.
 | T-24 | GitHub Actions: lint, typecheck, test with Postgres service, `npm audit` | R-07 | T-17 | `.github/workflows` | Green on push | CI run (needs your GitHub repo) | Medium | S | CI |
 | T-25 | Playwright golden-path spec ◇ | E2E | T-22 | `e2e/` | login → search → add dup → override | e2e | Low | M | |
 | T-26 | Docs: README, API table, ADR finalisation, walkthrough script mapped to brief §7 Q1-3, security review, known limitations | all | T-22 | `README.md`, `docs/` | Another person can run it from README | clean-clone follow-through | High | M | Explaining decisions |
-| T-27 | Final verification: traceability report with real results, clean-clone `docker compose up`, `down -v` reset (**not started**: `docs/verification.md` does not exist) | OPS-01, all | all | `docs/verification.md` | Each requirement marked verified / not verified with evidence | full test run | Critical | M | |
+| T-27 | Final verification: traceability report with real results, clean-clone `docker compose up`, `down -v` reset (Built: `docs/verification.md`, T-28) | OPS-01, all | all | `docs/verification.md` | Each requirement marked verified / not verified with evidence | full test run | Critical | M | |
 
 ## Critical path
 
@@ -109,7 +109,17 @@ For each task I will give: objective + req IDs, design/alternatives, files, comp
 | R-04 (pino) | T-06, T-18 | log tests |
 | R-05 (RLS) | deferred (ADR-005) | not built |
 | R-06 (OpenAPI) | Built (not in the task list): Swagger UI at `/api/docs` + OpenAPI 3.1 at `/api/openapi.json`, commit 8351fad; the API table in `03-architecture.md` remains | `docs.test.ts` (every route in the spec and vice versa) |
-| R-07 (CI) | T-24 (Could) | **Not built**: no `.github/` directory |
+| R-07 (CI) | T-24 | Built: `.github/workflows/ci.yml`; first GitHub run red only on the dependency audit, fixed in T-28; green on GitHub unconfirmed until merged (`verification.md`) |
 | R-08 (UI) | T-19, T-21, T-22 | component tests, manual |
 | O-02 (second client) | T-07 (seed has 2 clients) | cross-client SEC-04 variant |
-| O-01, O-03 | O-01 partial via T-20 at 10k (Could); O-03 not planned | |
+| O-01, O-03 | O-01 done (T-28: 10k rows, `docs/perf.md`); O-03 not planned | |
+
+## 201 track (T-28 onward)
+
+These tasks come from the *React to Full Stack 201* learning path and are tracked in Zoho Projects. Each has its own git branch (cut from `dev`) and its own teaching record in `docs/201/`.
+
+| ID | Task | 201 modules | Record |
+|---|---|---|---|
+| T-28 | Close the gaps the repo already admits: first real CI run, `verification.md`, performance at 10k rows, correct stale docs | 1.14, 2.7, 2.11 | `docs/201/T-28-close-the-gaps.md` |
+| T-29 | Put the 201 path inside the product: a 201 section on How It Works, a Learning-module tag with seeded interview questions, PR template and AI log | all | `docs/201/T-29-201-path-in-product.md` |
+| T-30 | Cursor pagination for the question list | 1.11 | `docs/201/T-30-cursor-pagination.md` |
