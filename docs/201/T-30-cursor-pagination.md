@@ -134,7 +134,7 @@ You cannot type `?page=37`. For a question bank that is the right trade: nobody 
 ## How it was built (one section per layer)
 
 ### API: `apps/api/src/http/cursor.ts`, `modules/questions/question.repo.ts`, `routes.ts`
-1. **`questionCursor` (zod)** parses the cursor. Wire format is the *same* base64url JSON array the admin lists use. Every part is checked against a strict pattern **before** it can reach a SQL cast (`::timestamptz`, `::float4`, `::uuid`). Why: a cast of garbage is a *database error*, which would surface as a 500 and leak that you reached the database. A bad cursor must be a clean 400.
+1. **`questionCursor` (zod)** parses the cursor. Wire format is the *same* base64url JSON array the admin lists use. Every part is checked **twice** before it can reach a SQL cast (`::timestamptz`, `::float4`, `::uuid`): first against a strict *shape* pattern, then for a real *value* (the date must exist on a calendar, the rank must fit a 4-byte float). Why twice: a cast of garbage is a *database error*, which would surface as a 500 and leak that you reached the database; a pattern alone lets `2026-02-30` through (see Gotcha 10). A bad cursor must be a clean 400.
 2. **`searchQuestions`** builds one `WHERE` (visibility + filters), reuses it for the `count(*)` (so `total` is the whole match count, not "what is left"), then adds the cursor condition **only** to the page query.
 3. **Two query shapes.**
    - *Newest first:* a direct walk of the index, `WHERE ... AND (created_at, id) < (cursor) ORDER BY created_at DESC, id DESC LIMIT n+1`.
