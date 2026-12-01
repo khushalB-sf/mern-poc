@@ -11,6 +11,7 @@
     "test:cov": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "seed": "tsx src/seed/run.ts",
+    "seed:learning": "tsx src/seed/learning.run.ts",
     "seed:prod": "node dist/seed/run.js --if-empty",
     "mutate": "stryker run"
   },
