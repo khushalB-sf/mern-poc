@@ -112,7 +112,7 @@ Numbered pages (`?page=3`) **cannot exist** with keyset paging: to land on page 
 
 | Option | Verdict |
 |---|---|
-| **A. "Load more" (append pages, no Previous)** | Simplest, but changes how the page feels, keeps growing the DOM, and loses the Previous/Next navigation the tests and users know. |
+| **A. "Load more" (append pages, no Previous)** | Simplest, and it is what the **admin lists already do**, so it would be consistent. But the question list is the main screen: it already had Previous/Next, shareable page URLs and tests for them, and an ever-growing list is awkward to scan and to share. We kept the navigation people know. |
 | **B. Previous / Next with a remembered stack of cursors** | **Chosen.** Keeps the familiar buttons. |
 | **C. Cache a cursor per page number and allow "jump to page N"** | Jumping forward still needs every page in between: it brings the old cost back. |
 
@@ -128,6 +128,92 @@ You cannot type `?page=37`. For a question bank that is the right trade: nobody 
 
 ---
 
-## What changes, file by file (filled in as each part lands)
 
-See the sections below, one per subtask.
+---
+
+## How it was built (one section per layer)
+
+### API: `apps/api/src/http/cursor.ts`, `modules/questions/question.repo.ts`, `routes.ts`
+1. **`questionCursor` (zod)** parses the cursor. Wire format is the *same* base64url JSON array the admin lists use. Every part is checked against a strict pattern **before** it can reach a SQL cast (`::timestamptz`, `::float4`, `::uuid`). Why: a cast of garbage is a *database error*, which would surface as a 500 and leak that you reached the database. A bad cursor must be a clean 400.
+2. **`searchQuestions`** builds one `WHERE` (visibility + filters), reuses it for the `count(*)` (so `total` is the whole match count, not "what is left"), then adds the cursor condition **only** to the page query.
+3. **Two query shapes.**
+   - *Newest first:* a direct walk of the index, `WHERE ... AND (created_at, id) < (cursor) ORDER BY created_at DESC, id DESC LIMIT n+1`.
+   - *Keyword search:* a `MATERIALIZED` CTE computes `ts_rank` once per matching row; the outer query compares and sorts on that column.
+4. **`routes.ts`**: `cursor` and `offset` are both optional (so "was offset sent?" is visible), a `.refine` rejects both together, and a `.transform` applies the default `offset = 0` *after* that check.
+5. **OpenAPI** (`docs/schemas.ts`, `docs/paths.ts`): `nextCursor` documented, `offset` marked `deprecated`. **We did not choose to do this first: the contract test did.** It fails when a real response contains a field the document does not describe, so the new `nextCursor` field broke it until it was documented. That is the test doing its job.
+
+### Web: `filters.ts`, `Pagination.tsx`, `QuestionListPage.tsx`
+- `Filters.page` (a number) became `Filters.cursor` (an opaque string, `''` = first page). It is in the URL as `?cursor=`. An old `?page=3` link is simply ignored (you land on page 1) rather than misread.
+- `Pagination` is Previous / Page N / Next. The list page remembers the cursors of the pages already visited in the **history entry's state** (`location.state`) and shows "Page N" only when that history is known.
+- Every filter or keyword change sets `cursor: ''`, exactly as it used to set `page: 1`.
+
+---
+
+## A worked example (real numbers, 10,000 questions)
+
+You are on the newest-first list. Page 1 returns 20 questions and `nextCursor`:
+
+```
+nextCursor = base64url( ["2026-01-01T00:16:00.000000Z", "99cd9f08-a739-47b6-8efb-d9ab5d69222b"] )
+```
+
+That is just "the last question you saw was created at 00:16:00, and its id is 99cd...". Page 2 asks:
+
+```sql
+WHERE <visibility and filters>
+  AND (created_at, id) < ('2026-01-01 00:16:00+00', '99cd9f08-...')
+ORDER BY created_at DESC, id DESC
+LIMIT 21          -- 20 to show, 1 extra to learn whether there is a page 3
+```
+
+Postgres answers this with `Index Scan using question_created_at_id_idx`, `Index Cond: (ROW(created_at, id) < ROW(...))`, **7 buffers, 0.18 ms**. The same page by `OFFSET 9980` read and sorted all 10,000 rows (3.4 MB spilled to disk), **18.4 ms**.
+
+---
+
+## Gotchas and things that went wrong along the way (the useful part)
+
+1. **A passing feature that was slower.** The first cursor version compared `ts_rank(...)` directly and made keyword page 2 take 15 ms against 6 ms by offset. Nothing failed; only measuring against the *old* behaviour showed it. Lesson: when you replace something, benchmark against what it replaced, not against zero.
+2. **The tie-breaker is not optional.** Many rows share a `created_at` (the seed gives groups the same instant) and many share a `ts_rank`. Without `id` as the final key two pages can disagree about where one ends. We test ties on purpose.
+3. **Mutation checks.** We broke the code on purpose four ways (cut time to milliseconds, `<=` instead of `<`, drop the cursor condition, flip the id order) and confirmed tests fail. A test that has never failed has not proven anything.
+4. **A rate limit made my tests lie.** The first test run showed hostile-cursor tests failing with `429 Too Many Requests`, not 400. The questions API limits each user to 120 requests a minute and my file makes hundreds. The assertion was right; the environment was throttling. We lifted the limit *for that test file* instead of weakening the assertions.
+5. **A real-browser test raced the UI.** The list keeps showing the previous page (dimmed) while the next one loads. A test that read the rows right after the URL changed read **stale rows**. The fix: wait on the content (`toHaveText` retries), never on the URL.
+6. **`fast-check` and `expect`.** A property whose function *returns* `expect(...)...` was treated as failing on the input `""`. Use a block body so the function returns nothing.
+7. **The seed's rows are millisecond-precise; real rows are not.** That is exactly why the cursor carries Postgres-formatted microsecond text. Our microsecond test rows (`.000001Z`, `.000002Z`...) prove it.
+8. **A possible pre-existing issue, not verified and not fixed here.** The *admin* lists' cursors carry a JavaScript `Date` (millisecond precision). If Postgres stores microseconds for those rows, several rows created in the same millisecond could be skipped or repeated at a page boundary. It is worth a test of its own; it is outside T-30.
+9. **Behaviour we accept and have documented.** No "jump to page N". A relevance-sorted search can repeat or miss a question that is edited while you page, because its rank can change. `total` is still a second query.
+
+---
+
+## How to verify it yourself
+
+```bash
+npm test -w @qb/api -- pagination.cursor     # 34 tests: no gaps, no repeats, no leaks, hostile cursors
+npm test -w @qb/api -- properties            # the cursor codec
+npm test -w @qb/web                          # list, Pagination, filters
+npm run e2e -w @qb/web                       # a real browser steps Next/Previous against the real API
+# performance (needs scratch databases, see docs/201/T-28-close-the-gaps.md):
+DATABASE_URL=.../qb_perf10k npm run perf -w @qb/api
+# by hand: sign in, open /, press Next, read the URL (?cursor=...), then open that URL in a private window.
+curl -s -b cookies 'http://localhost:3000/api/questions?limit=2' | jq .page   # note nextCursor
+curl -s -b cookies "http://localhost:3000/api/questions?limit=2&cursor=<that value>" | jq '.page, .items[].id'
+curl -s -b cookies 'http://localhost:3000/api/questions?cursor=garbage'       # 400, not 500
+```
+
+---
+
+## Check yourself (answer these with no notes)
+
+1. Why is `OFFSET 9980` slow even though it returns 20 rows? What does the plan do that page 1's plan does not?
+2. What is a *cursor* here, exactly? What two or three values does it contain, and why those?
+3. Why must the cursor carry the sort key **instead of the server looking the row up by id**? Describe the attack the lookup would allow.
+4. Why do we fetch `limit + 1` rows?
+5. Why is `id` part of the sort and the cursor even though `created_at` already orders the rows?
+6. A JavaScript `Date` holds milliseconds and Postgres stores microseconds. What goes wrong if the cursor stores a `Date`, and what do we do instead?
+7. Why do keyword searches need a `MATERIALIZED` CTE but newest-first must **not** use one?
+8. Why is the new `cursor` parameter an *additive* change, and what must happen before `offset` can be removed?
+9. A user opens a pasted `?cursor=...` link. Why do they see "First page" instead of "Previous"?
+10. Name two things that behave differently after this change that a user could notice, and one thing that is deliberately *not* fixed.
+11. How would you prove, with a test, that no question appears twice while someone adds a new question mid-paging? (Hint: which assertion in `pagination.cursor.test.ts` does this?)
+12. Our first cursor version passed every test and was still wrong. How did we find out, and what would you do on your next change to catch the same thing earlier?
+
+**Where to look to check your answers:** 1 → "The problem in plain words" and `docs/perf.md`; 2, 5, 6 → Decision 2; 3 → Decision 1; 4 → Decision 1 "How to detect"; 7 → "How it was built" step 3 and `docs/perf.md`; 8 → Decision 3; 9, 10 → Decision 4 and "Gotchas" 9; 11 → the "added or removed while you page" test; 12 → "Gotchas" 1.
