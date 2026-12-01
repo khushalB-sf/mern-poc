@@ -9,7 +9,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { QuestionStatus, Role } from '../../generated/prisma/enums.js';
 import type { Queryable } from '../../db/prisma.js';
-import { encodeCursor } from '../../http/cursor.js';
+import { encodeCursor, encodeQuestionCursor, type QuestionCursor } from '../../http/cursor.js';
 import { AppError, notFound } from '../../http/errors.js';
 
 export interface Actor {
@@ -26,7 +26,10 @@ export interface SearchFilters {
   /** Only questions the actor wrote (still limited to what they may see). */
   mine?: boolean | undefined;
   limit: number;
+  /** Deprecated (T-30): skips rows, so deep pages cost more. Prefer `cursor`; the two are never sent together. */
   offset: number;
+  /** Continue after this position. Carries the sort key itself, so it is never looked up (SEC-04). */
+  cursor?: QuestionCursor | undefined;
 }
 
 export interface QuestionView {
@@ -58,6 +61,11 @@ interface Row {
   reviewedAt: Date | null;
   reviewerId: string | null;
   reviewerName: string | null;
+}
+/** A search row also carries what a cursor needs, formatted by the database so no precision is lost. */
+interface SearchRow extends Row {
+  cursorAt: string;
+  cursorRank: string | null;
 }
 
 // Must match the expression index `question_search_idx` exactly, or Postgres cannot use it.
@@ -92,16 +100,15 @@ const visible = (actor: Actor) => {
   }
 };
 
-const SELECT = Prisma.sql`
-  SELECT q.id, q."text", q.answer_notes AS "answerNotes", q.created_at AS "createdAt",
+const COLUMNS = Prisma.sql`q.id, q."text", q.answer_notes AS "answerNotes", q.created_at AS "createdAt",
          q.updated_at AS "updatedAt", q.department_id AS "clientId", c.name AS "clientName",
          q.author_id AS "authorId", u.name AS "authorName", q.status,
          q.review_note AS "reviewNote", q.reviewed_at AS "reviewedAt",
-         q.reviewed_by_id AS "reviewerId", rv.name AS "reviewerName"
-  FROM question q
-  JOIN app_user u ON u.id = q.author_id
+         q.reviewed_by_id AS "reviewerId", rv.name AS "reviewerName"`;
+const JOIN_REST = Prisma.sql`JOIN app_user u ON u.id = q.author_id
   LEFT JOIN app_user rv ON rv.id = q.reviewed_by_id
   LEFT JOIN department c ON c.id = q.department_id`;
+const SELECT = Prisma.sql`SELECT ${COLUMNS} FROM question q ${JOIN_REST}`;
 
 async function withTags(db: Queryable, rows: Row[]): Promise<QuestionView[]> {
   const tagRows = rows.length
@@ -152,18 +159,70 @@ export async function searchQuestions(db: Queryable, actor: Actor, f: SearchFilt
       SELECT 1 FROM question_tag qt WHERE qt.question_id = q.id AND qt.tag_id = ANY(${ids}::uuid[])
     )`);
   }
+  // `total` counts everything that matches the filters, so it must NOT include the cursor condition below.
   const where = Prisma.join(conditions, ' AND ');
-  const order = f.q
-    ? Prisma.sql`ts_rank(${SEARCH_VECTOR}, websearch_to_tsquery('english', ${f.q})) DESC, q.created_at DESC, q.id DESC`
+
+  // The sort key. Searching sorts by relevance first; the id breaks ties so the order is total (no two rows tie).
+  const relevance = f.q
+    ? Prisma.sql`ts_rank(${SEARCH_VECTOR}, websearch_to_tsquery('english', ${f.q}))`
+    : null;
+  // The cursor's shape must match the search: a rank cursor without a keyword (or the reverse) is stale or forged.
+  if (f.cursor && (f.cursor.rank !== undefined) !== (relevance !== null)) {
+    throw new AppError(400, 'INVALID_CURSOR', 'This cursor does not belong to this search');
+  }
+
+  // "After the cursor" is a comparison on the sort key. Every sort column is DESC, so a row comparison with `<`
+  // is exactly "comes later in this order", and (newest first) Postgres can answer it from the (created_at, id) index.
+  const sortKey = relevance
+    ? Prisma.sql`q.relevance, q.created_at, q.id`
+    : Prisma.sql`q.created_at, q.id`;
+  const after = !f.cursor
+    ? Prisma.empty
+    : relevance
+      ? Prisma.sql`AND (${sortKey}) < (${f.cursor.rank}::float4, ${f.cursor.at}::timestamptz, ${f.cursor.id}::uuid)`
+      : Prisma.sql`AND (${sortKey}) < (${f.cursor.at}::timestamptz, ${f.cursor.id}::uuid)`;
+  const order = relevance
+    ? Prisma.sql`q.relevance DESC, q.created_at DESC, q.id DESC`
     : Prisma.sql`q.created_at DESC, q.id DESC`;
 
+  // What a cursor needs from the last row, formatted BY POSTGRES: a JS Date would cut microseconds to
+  // milliseconds, and a rank must round-trip as the same float4.
+  const cursorColumns = Prisma.sql`to_char(q.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt", ${
+    relevance ? Prisma.sql`q.relevance::text` : Prisma.sql`NULL::text`
+  } AS "cursorRank"`;
+
+  // limit + 1: if the extra row comes back there is a next page, and we do not need a second query to know.
+  const pageWindow = Prisma.sql`LIMIT ${f.limit + 1}::int OFFSET ${f.offset}::int`;
+
+  const pageQuery = relevance
+    ? // Keyword search: compute relevance ONCE per matching row (MATERIALIZED stops Postgres folding the expression
+      // back into the filter and the sort, which evaluated ts_rank, i.e. to_tsvector, two to three times per row).
+      db.$queryRaw<SearchRow[]>`
+        WITH hits AS MATERIALIZED (
+          SELECT q.*, ${relevance} AS relevance FROM question q WHERE ${where}
+        )
+        SELECT ${COLUMNS}, ${cursorColumns} FROM hits q ${JOIN_REST}
+        WHERE TRUE ${after} ORDER BY ${order} ${pageWindow}`
+    : // Newest first: a direct walk of the (created_at, id) index. No CTE, or the index could not be used.
+      db.$queryRaw<SearchRow[]>`
+        SELECT ${COLUMNS}, ${cursorColumns} FROM question q ${JOIN_REST}
+        WHERE ${where} ${after} ORDER BY ${order} ${pageWindow}`;
+
   const [rows, counted] = await Promise.all([
-    db.$queryRaw<
-      Row[]
-    >`${SELECT} WHERE ${where} ORDER BY ${order} LIMIT ${f.limit}::int OFFSET ${f.offset}::int`,
+    pageQuery,
     db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM question q WHERE ${where}`,
   ]);
-  return { items: await withTags(db, rows), total: Number(counted[0]?.n ?? 0) };
+  const page = rows.slice(0, f.limit);
+  const last = page.at(-1);
+  const nextCursor =
+    rows.length > f.limit && last
+      ? encodeQuestionCursor({
+          at: last.cursorAt,
+          id: last.id,
+          ...(last.cursorRank !== null && { rank: last.cursorRank }),
+        })
+      : null;
+  return { items: await withTags(db, page), total: Number(counted[0]?.n ?? 0), nextCursor };
 }
 
 /** null when the question does not exist OR the actor may not see it (callers must not distinguish). */
