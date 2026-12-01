@@ -98,10 +98,11 @@ export const PATH_STAGES: PathStage[] = [
           <>
             Questions: the text, tags, department, status and “mine” filters are all in the SQL{' '}
             <Code>WHERE</Code>. Results are in relevance order when searching and newest first
-            otherwise, with the id as tiebreaker (it settles ties). The limit is 1 to 50, and the
-            offset is capped at 10,000. Admin lists (users, deleted questions, audit) use cursor
-            paging (“give me the rows after this one”), so deep pages stay fast. Nothing is loaded
-            into memory and filtered afterwards.
+            otherwise, with the id as tiebreaker (it settles ties). The limit is 1 to 50. Every list
+            uses cursor paging (“give me the rows after this one”): the question list sends a{' '}
+            <Code>cursor</Code> and gets a <Code>nextCursor</Code> back, so a deep page costs the
+            same as the first. The older <Code>offset</Code> is deprecated. Nothing is loaded into
+            memory and filtered afterwards.
           </>
         ),
       },
@@ -275,7 +276,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
     who: 'Everyone',
     api: 'GET /questions',
     rules:
-      'Visibility is applied in the same SQL as search, count and paging. The query schema is strict (unknown fields are refused). The offset is capped.',
+      'Visibility is applied in the same SQL as search, count and paging. The query schema is strict (unknown fields are refused). The cursor carries the sort key itself and is never looked up, so it cannot reveal a hidden question.',
     tables: 'question, question_tag, tag (read)',
     proof: 'visibility.test, security.input.test, E2E who-sees-what',
   },
@@ -445,7 +446,7 @@ export const QUESTIONS: QA[] = [
   },
   {
     q: 'How is a list kept fast?',
-    a: 'Filtering, sorting and paging are done in SQL. Search uses an offset (skip the first N rows) that is capped. The admin lists use cursor paging (continue after the last row seen).',
+    a: 'Filtering, sorting and paging are done in SQL. Every list uses cursor paging (continue after the last row seen), so the cost of a page does not grow with how deep it is. The older offset (skip the first N rows) is deprecated: at 10,000 questions, page 500 by offset read and sorted all 10,000 rows (16 ms) while the same position by cursor read 20 (0.2 ms).',
   },
   {
     q: 'Why soft delete, and is restore safe?',

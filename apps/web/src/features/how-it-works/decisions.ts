@@ -211,10 +211,11 @@ export const DECISION_AREAS: DecisionArea[] = [
       {
         title: 'Paging that matches the data',
         chosen:
-          'Question search uses limit and offset (“give me N rows, skipping the first M”), with offset capped at 10,000. Admin lists use cursor (keyset) paging: “give me the rows after this one”.',
-        why: 'Search is ranked by relevance, which a cursor cannot express simply. The cap stops deep paging from getting slow. Name-ordered admin lists page cheaply by a (name, id) cursor.',
-        instead: 'Offset everywhere; cursors everywhere.',
-        cost: 'Two paging styles to know.',
+          'Every list uses cursor (keyset) paging: “give me the rows after this one”. The question list’s cursor holds the last row’s sort key (relevance, created time, id), so it works for ranked search too. The old offset (“skip the first M”) still works but is deprecated.',
+        why: 'Offset makes the database read and sort every row it skips: at 10,000 questions page 500 took 16 ms against 0.2 ms for the same position by cursor. Offset also repeats or skips a row if one is added while you read. The cursor carries its key and never looks a row up, so it cannot reveal a hidden question.',
+        instead:
+          'Keep offset and cap it at 10,000 (what we had); a server-side page token; a “Load more” list.',
+        cost: 'No jumping to page N: you step with Previous and Next. A relevance-sorted search can repeat or miss a question that is edited while you page.',
       },
       {
         title: 'Logs, probes and metrics',
