@@ -11,7 +11,7 @@ cp .env.example .env                 # defaults work as-is for local use
 docker compose up -d --build         # database + API + web
 ```
 
-Open **http://localhost:3000** and sign in. The first start migrates the database and seeds about 1,500 questions.
+Open **http://localhost:3000** and sign in. The first start migrates the database and seeds about 1,640 questions: about 1,500 demo questions plus 129 interview questions for the React to Full Stack 201 path (three per module, tagged with a **Learning module** you can filter by). An already-seeded database can add them without a reset: `npm run seed:learning -w @qb/api` (safe to run again).
 
 | Name            | Account                          | Role                                                     |
 | --------------- | -------------------------------- | -------------------------------------------------------- |
@@ -144,21 +144,21 @@ The full command reference, with expected output, is in [docs/docker.md](docs/do
 
 Everything is in `.env` (copy of `.env.example`). Notable settings:
 
-| Setting                                                   | Meaning                                                                                                                                                                                  |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                 | Token signing secrets. The defaults are dev-only placeholders; replace them (`openssl rand -base64 48`) for anything shared. The API refuses the placeholders when `COOKIE_SECURE=true`. |
-| `COOKIE_SECURE`                                           | `true` only when served over https. Safari drops secure cookies on plain `http://localhost`.                                                                                             |
-| `SEED_ON_START`                                           | Seed demo data on start when the database is empty.                                                                                                                                      |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The first admin of a real deployment, created by the `migrate` job when there is no active admin (set both; password 12+ characters). Use this instead of the demo seed.               |
-| `METRICS_TOKEN`                                           | Enables `GET /api/metrics` (Prometheus) for `Authorization: Bearer <token>`. Unset: the endpoint does not exist.                                                                         |
-| `REDIS_URL`                                               | Shared store for the rate limits when running more than one API process. Unset: counters live in memory. Redis down: limits stop applying rather than failing requests.                 |
-| `DB_STATEMENT_TIMEOUT_MS`                                 | Aborts any database statement that runs longer (default 15,000).                                                                                                                         |
-| `ALLOWED_ORIGINS`                                         | Origins allowed to make state-changing requests (CSRF check). Same-origin requests are always allowed.                                                                                   |
-| `DOCS_ENABLED`                                            | Serves Swagger UI at `/api/docs`. Off by default in production; `.env.example` sets it to `true` for the local demo.                                                                     |
-| `TRUST_PROXY`                                             | Number of reverse proxies whose `X-Forwarded-For` is trusted (default `0`; Compose sets `1` for nginx). Only above 0 if clients cannot reach the API port directly.                      |
-| `RATE_LIMIT_OTHER_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN` | Per-user allowance (120/min) shared by `/tags`, `/clients` and `/admin/*`, and per-address allowance (30/min) for `/auth/refresh` and `/auth/logout`. The questions API has its own (`RATE_LIMIT_API_PER_MIN`, 120/min). |
-| `RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LOGIN_IP_PER_MIN` | Failed-login limits per IP and email (5) and per IP across all emails (30).                                                                                                              |
-| `VITE_SHOW_DEMO_ACCOUNTS`                                 | Shows the Demo accounts panel on the login page; clicking one fills in the email **and the demo password** (which is therefore in the web bundle). Set `false` for real deployments (Compose defaults it to `false`).     |
+| Setting                                                   | Meaning                                                                                                                                                                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                 | Token signing secrets. The defaults are dev-only placeholders; replace them (`openssl rand -base64 48`) for anything shared. The API refuses the placeholders when `COOKIE_SECURE=true`.                                 |
+| `COOKIE_SECURE`                                           | `true` only when served over https. Safari drops secure cookies on plain `http://localhost`.                                                                                                                             |
+| `SEED_ON_START`                                           | Seed demo data on start when the database is empty.                                                                                                                                                                      |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The first admin of a real deployment, created by the `migrate` job when there is no active admin (set both; password 12+ characters). Use this instead of the demo seed.                                                 |
+| `METRICS_TOKEN`                                           | Enables `GET /api/metrics` (Prometheus) for `Authorization: Bearer <token>`. Unset: the endpoint does not exist.                                                                                                         |
+| `REDIS_URL`                                               | Shared store for the rate limits when running more than one API process. Unset: counters live in memory. Redis down: limits stop applying rather than failing requests.                                                  |
+| `DB_STATEMENT_TIMEOUT_MS`                                 | Aborts any database statement that runs longer (default 15,000).                                                                                                                                                         |
+| `ALLOWED_ORIGINS`                                         | Origins allowed to make state-changing requests (CSRF check). Same-origin requests are always allowed.                                                                                                                   |
+| `DOCS_ENABLED`                                            | Serves Swagger UI at `/api/docs`. Off by default in production; `.env.example` sets it to `true` for the local demo.                                                                                                     |
+| `TRUST_PROXY`                                             | Number of reverse proxies whose `X-Forwarded-For` is trusted (default `0`; Compose sets `1` for nginx). Only above 0 if clients cannot reach the API port directly.                                                      |
+| `RATE_LIMIT_OTHER_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN`     | Per-user allowance (120/min) shared by `/tags`, `/clients` and `/admin/*`, and per-address allowance (30/min) for `/auth/refresh` and `/auth/logout`. The questions API has its own (`RATE_LIMIT_API_PER_MIN`, 120/min). |
+| `RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LOGIN_IP_PER_MIN` | Failed-login limits per IP and email (5) and per IP across all emails (30).                                                                                                                                              |
+| `VITE_SHOW_DEMO_ACCOUNTS`                                 | Shows the Demo accounts panel on the login page; clicking one fills in the email **and the demo password** (which is therefore in the web bundle). Set `false` for real deployments (Compose defaults it to `false`).    |
 
 ## Troubleshooting
 
@@ -190,17 +190,17 @@ Key design rule: `apps/api/src/modules/questions/question.repo.ts` is the **only
 
 ## Documentation
 
-| Document                                                             | What it covers                                     |
-| -------------------------------------------------------------------- | -------------------------------------------------- |
-| [docs/01-requirements-analysis.md](docs/01-requirements-analysis.md) | Requirements register, assumptions, open questions |
-| [docs/02-technology-selection.md](docs/02-technology-selection.md)   | Decision log, SQL vs NoSQL, ADRs                   |
-| [docs/03-architecture.md](docs/03-architecture.md)                   | Architecture, API contract, data model, security   |
-| [docs/04-task-plan.md](docs/04-task-plan.md)                         | Task breakdown and traceability                    |
-| [docs/05-progress.md](docs/05-progress.md)                           | What is done, with evidence, and known issues      |
+| Document                                                             | What it covers                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [docs/01-requirements-analysis.md](docs/01-requirements-analysis.md) | Requirements register, assumptions, open questions                             |
+| [docs/02-technology-selection.md](docs/02-technology-selection.md)   | Decision log, SQL vs NoSQL, ADRs                                               |
+| [docs/03-architecture.md](docs/03-architecture.md)                   | Architecture, API contract, data model, security                               |
+| [docs/04-task-plan.md](docs/04-task-plan.md)                         | Task breakdown and traceability                                                |
+| [docs/05-progress.md](docs/05-progress.md)                           | What is done, with evidence, and known issues                                  |
 | [docs/07-poc-walkthrough.md](docs/07-poc-walkthrough.md)             | Every feature explained end to end, mapped to the React to Full Stack 101 path |
-| [docs/perf.md](docs/perf.md)                                         | Query plans and timings                            |
-| [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                |
-| http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                    |
+| [docs/perf.md](docs/perf.md)                                         | Query plans and timings                                                        |
+| [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                                            |
+| http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                                                |
 
 ## Known limitations
 
