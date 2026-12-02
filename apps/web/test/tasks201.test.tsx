@@ -6,7 +6,8 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { MODULES_201 } from '../src/features/how-it-works/path201';
 import { TASKS_201 } from '../src/features/how-it-works/tasks201';
@@ -41,12 +42,29 @@ describe('the 201 tasks data', () => {
 });
 
 describe('the 201 tasks page', () => {
-  it('is public, reachable from the side bar, and shows every task with its pull request', async () => {
+  it('is public, reachable from the side bar, and starts with every ticket collapsed', async () => {
     mockApi({ ...baseHandlers });
     renderApp('/201-tasks');
     await screen.findByRole('heading', { level: 1, name: '201 tasks' });
+    expect(screen.getByRole('link', { name: '201 tasks' })).toHaveAttribute('href', '/201-tasks');
+    const nav = screen.getByRole('navigation', { name: 'Jump to a ticket' });
     for (const t of TASKS_201) {
-      const card = screen.getByRole('article', { name: new RegExp(`^${t.id} ·`) });
+      expect(within(nav).getByRole('link', { name: new RegExp(`^${t.id}`) })).toHaveAttribute(
+        'href',
+        `#${t.id}`,
+      );
+      expect(document.getElementById(t.id)).not.toHaveAttribute('open');
+    }
+  });
+
+  it('shows what we did, the decisions, before and after, screenshots and the PR when a ticket is opened', async () => {
+    mockApi({ ...baseHandlers });
+    renderApp('/201-tasks');
+    await screen.findByRole('heading', { level: 1, name: '201 tasks' });
+    await userEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+    for (const t of TASKS_201) {
+      const card = document.getElementById(t.id) as HTMLElement;
+      expect(card).toHaveAttribute('open');
       expect(within(card).getByText(t.ticket)).toBeInTheDocument();
       for (const h of ['What we did', 'Decisions taken', 'Before', 'After'])
         expect(within(card).getByRole('heading', { name: h })).toBeInTheDocument();
@@ -56,6 +74,16 @@ describe('the 201 tasks page', () => {
       for (const s of t.shots ?? [])
         expect(within(card).getByAltText(s.alt)).toHaveAttribute('src', s.src);
     }
-    expect(screen.getByRole('link', { name: '201 tasks' })).toHaveAttribute('href', '/201-tasks');
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+    for (const t of TASKS_201) expect(document.getElementById(t.id)).not.toHaveAttribute('open');
+  });
+
+  it('opens the ticket named in the link, so a shared /201-tasks#T-30 lands on it', async () => {
+    mockApi({ ...baseHandlers });
+    window.history.replaceState(null, '', '/201-tasks#T-30');
+    renderApp('/201-tasks#T-30');
+    await screen.findByRole('heading', { level: 1, name: '201 tasks' });
+    await waitFor(() => expect(document.getElementById('T-30')).toHaveAttribute('open'));
+    expect(document.getElementById('T-28')).not.toHaveAttribute('open');
   });
 });
