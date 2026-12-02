@@ -201,6 +201,8 @@ Key design rule: `apps/api/src/modules/questions/question.repo.ts` is the **only
 | [docs/201/](docs/201/)                                               | One teaching record per 201 task: what, why, how, rejected alternatives, check-yourself questions |
 | [docs/07-poc-walkthrough.md](docs/07-poc-walkthrough.md)             | Every feature explained end to end, mapped to the React to Full Stack 101 path                    |
 | [docs/perf.md](docs/perf.md)                                         | Query plans and timings                                                                           |
+| [docs/permissions.md](docs/permissions.md)                           | Who may do what (generated from the policy code; a test keeps it current)                         |
+| [docs/spikes/rls.md](docs/spikes/rls.md)                             | Row-level-security spike: does it enforce, what does it cost, what would change                   |
 | [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                                                               |
 | http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                                                                   |
 

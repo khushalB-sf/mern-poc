@@ -31,11 +31,13 @@ Data flow: the browser only ever talks to nginx. Cookies are therefore first-par
 src/config/    env parsing (Zod), fails fast on bad .env
 src/http/      app.ts (request id + pino-http + helmet + body/cookie parsing), csrf.ts (Origin check), validate.ts, errors.ts
 src/modules/
-  auth/        routes (login rate limit), service (login/refresh/logout), tokens, cookies, password, middleware (requireAuth/requireRole)
+  auth/        routes (login rate limit), service (login/refresh/logout), tokens, cookies, password, middleware (requireAuth: a session cookie, or an API key)
   questions/   routes (per-user rate limit), service, question.repo.ts  <- ONLY file that reads the question tables
   tags/        routes (GET /tags), tags.ts (tag string parser + category:value -> ids)
   departments/ routes (GET /departments: only the caller's grants)
+  keys/        routes + keys.ts (read-only API keys: hashed, revocable, audited; T-34)
   audit/       audit.repo.ts (write inside the caller's transaction; history read)
+src/policy/    index.ts: EVERY authorization rule (roles, ownership, the data behind the visibility SQL, the key allowlist); routes.ts: every route's access class (T-34)
 src/docs/      openapi.ts (OpenAPI 3.1 built from the Zod schemas), routes.ts (Swagger UI + spec)
 src/db/        prisma client (driver adapter)
 src/seed/      deterministic seed (data.ts, seed.ts, run.ts)
@@ -88,6 +90,9 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 | GET | `/questions/summary` | what is waiting: the reviewer queue size and your own questions by status (drives the sidebar badges) | authenticated | 200 | 401 |
 | GET | `/notifications` | your latest 50 notifications (a decision on your question) and the unread count; the question text only while you can still see it | authenticated | 200 `{items,unreadCount}` | 401 |
 | POST | `/notifications/read` | mark some (`ids`) or all (`all: true`) read | authenticated | 204 | 400, 401 |
+| POST | `/keys` | make a read-only API key (`name`, `scopes`, `expiresInDays` 1..365, default 90). The token is in this response **once**; only its SHA-256 is stored | session only (a key cannot mint keys) | 201 `{key, token}` | 400, 401, 409 `TOO_MANY_KEYS` |
+| GET | `/keys` | your keys (never a token) | session only | 200 `{items}` | 401 |
+| DELETE | `/keys/:id` | revoke a key (your own; an admin may revoke any); idempotent | session only; someone else's id is 404 | 204 | 401, 404 |
 | GET | `/questions/:id` | one question | visibility in SQL; invisible ≡ nonexistent | 200 | 400 (bad uuid), 401, **404** |
 | GET | `/questions/:id/history` | audit events for the question | visible first, then 404 otherwise | 200 `{items}` | 401, **404** |
 | POST | `/questions` | create | role AUTHOR/ADMIN; grant if `departmentId`; a department question may only use its department's technologies | 201 | 400, 401, 403 (role), 404 (unknown/ungranted client, identical), **409 duplicate** |
@@ -225,14 +230,14 @@ erDiagram
 
 | Concern | Control |
 |---|---|
-| A01 Broken access control | Visibility in SQL (ADR-005); role checks in service; 404-not-403 for invisible; architecture-guard test; route sweep |
+| A01 Broken access control | Visibility in SQL (ADR-005), whose rules are data in one policy module (`src/policy`, generated page `docs/permissions.md`); the order visible → role → state (404 / 403 / 409) is a contract; every route declares an access class and the wrong-department sweep runs over them; guard tests ban reading the caller's role anywhere else; API keys are default-deny |
 | A02 Crypto / secrets | Argon2id; two independent JWT secrets from `.env`; `.env` git-ignored, `.env.example` committed; startup fails if secrets < 32 chars, if the two are equal, or if `COOKIE_SECURE=true` with the committed `dev-only` placeholders. Caveat: the login page's Demo accounts panel puts the demo password in the web bundle when `VITE_SHOW_DEMO_ACCOUNTS=true` (default in compose); local demo only |
 | A03 Injection | Only bound parameters (`$queryRaw` tagged templates); `$queryRawUnsafe` banned by lint; Zod on every input |
 | A04 Insecure design | Threat: probing existence via search, ID, counts, errors, duplicates (IMP-01..08) |
 | A05 Misconfiguration | `helmet`, no stack traces in prod errors, `x-powered-by` off, minimal Docker images, non-root user |
 | A07 Auth failures | Short access TTL; access tokens are bound to their session, so signing out, a replayed refresh token, deactivation or deletion ends them at once; rotating refresh with reuse detection; rate limits per IP+email, per IP and per user (optionally in a shared Redis store); uniform login errors; timing-equalised unknown user |
 | A08 Integrity | Pinned deps, lockfile. CI runs `npm audit --omit=dev` and fails on critical; 4 high findings via the `prisma` CLI's transitive deps are accepted because the CLI is not in the runtime image, see `05-progress.md` |
-| A09 Logging | pino; redact `cookie`, `set-cookie`, `password`, tokens; log who/what/when for audit events. The audit table is append-only (a database trigger refuses UPDATE and DELETE), and admins can browse and export it |
+| A09 Logging | pino; redact `cookie`, `authorization`, `set-cookie`, `password`, tokens; log who/what/when for audit events. The audit table is append-only (a database trigger refuses UPDATE and DELETE), and admins can browse and export it |
 | CSRF | Strict cookies + same-origin + Origin check (ADR-006) |
 | XSS | React escapes by default; no `dangerouslySetInnerHTML`; answer notes rendered as plain text; CSP set by helmet on the API and by nginx (`security-headers.inc`) on the UI, both `default-src 'self'`-based; tokens not readable by JS |
 
