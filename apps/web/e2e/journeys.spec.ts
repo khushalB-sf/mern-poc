@@ -37,6 +37,50 @@ test.describe('signing in', () => {
   });
 });
 
+test.describe('paging the question list (cursor paging, real API and database)', () => {
+  const rows = (page: Page) => page.getByRole('region', { name: 'Results' }).getByRole('listitem');
+  // The list keeps showing the previous page (dimmed) while the next one loads, so the URL changing is NOT proof the
+  // rows changed. Always wait on the rows themselves: toHaveText retries until they match.
+
+  test('Next and Previous step through pages with no row repeated, and a link opened cold offers First page', async ({
+    page,
+    browser,
+  }) => {
+    await signIn(page, 'emma.brooks@mailinator.com');
+    await signedIn(page);
+    await page.goto('/');
+    await expect(rows(page)).toHaveCount(20);
+    const firstPage = await rows(page).allTextContents();
+    await expect(page.getByRole('navigation', { name: 'Pagination' })).toContainText('Page 1');
+    await expect(page.getByRole('button', { name: /Previous/ })).toBeDisabled();
+
+    await page.getByRole('button', { name: /Next/ }).click();
+    await expect(page).toHaveURL(/[?&]cursor=/);
+    await expect(page.getByRole('navigation', { name: 'Pagination' })).toContainText('Page 2');
+    await expect(rows(page).first()).not.toHaveText(firstPage[0]!); // the new page has arrived
+    await expect(rows(page)).toHaveCount(20);
+    const secondPage = await rows(page).allTextContents();
+    expect(secondPage.filter((t) => firstPage.includes(t))).toEqual([]); // nothing repeated
+
+    // The page lives in the URL: a second browser context opening it cold has no history, so no Previous.
+    const cursorUrl = page.url();
+    const cold = await browser.newContext({ storageState: await page.context().storageState() });
+    const coldPage = await cold.newPage();
+    await coldPage.goto(cursorUrl);
+    await expect(rows(coldPage)).toHaveText(secondPage);
+    await expect(coldPage.getByRole('button', { name: /Previous/ })).toHaveCount(0);
+    await coldPage.getByRole('button', { name: 'First page' }).click();
+    await expect(coldPage).not.toHaveURL(/cursor=/);
+    await expect(rows(coldPage)).toHaveText(firstPage);
+    await cold.close();
+
+    await page.getByRole('button', { name: /Previous/ }).click();
+    await expect(page).not.toHaveURL(/cursor=/);
+    await expect(page.getByRole('navigation', { name: 'Pagination' })).toContainText('Page 1');
+    await expect(rows(page)).toHaveText(firstPage);
+  });
+});
+
 test.describe('who sees what', () => {
   // The seed has one MERN-only question containing the word "zebrafish".
   test('a department-restricted question is found only by people granted that department', async ({

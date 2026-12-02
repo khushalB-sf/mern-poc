@@ -124,7 +124,7 @@ Besides the example-based tests there are **property tests** (`fast-check`: CSV 
 
 **End-to-end tests** (`apps/web/e2e`) drive a real Chromium through sign-in, who-sees-what, the review workflow, keyboard use of the filters and an axe scan (including colour contrast) of the main pages. They use their **own database `qb_e2e` and ports 14001 / 15174**, reset on every run, and never touch the development database or servers. One-time setup: `npx playwright install chromium` (in `apps/web`). They need Postgres running (`docker compose up -d db`).
 
-**CI** (`.github/workflows/ci.yml`): lint, type-check, formatting, API and web tests against a Postgres service, builds, a dependency audit (fails on critical), and the E2E job; mutation testing runs weekly and on demand. The workflow has been checked locally command by command but has not yet run on GitHub.
+**CI** (`.github/workflows/ci.yml`): lint, type-check, formatting, API and web tests against a Postgres service, builds, a dependency audit (fails on critical), and the E2E job; mutation testing runs weekly and on demand. It ran on GitHub for the first time on 2026-12-01: every step passed except the dependency audit (one critical advisory, fixed in T-28); a fully green run is confirmed once that fix is merged.
 
 The security attack suites (`security.*.test.ts`) try to break authentication, access control, input handling and HTTP headers; see [docs/06-security-review.md](docs/06-security-review.md) for the findings and recommendations. The API tests run against a real database (no mocks). The most important ones are in `apps/api/test/visibility.test.ts` (client restriction cannot be detected through search, filters, paging or by ID) and `apps/api/test/questions.write.test.ts` (who may add and edit, including direct-by-ID attempts).
 
@@ -190,18 +190,20 @@ Key design rule: `apps/api/src/modules/questions/question.repo.ts` is the **only
 
 ## Documentation
 
-| Document                                                             | What it covers                                                                 |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [docs/01-requirements-analysis.md](docs/01-requirements-analysis.md) | Requirements register, assumptions, open questions                             |
-| [docs/02-technology-selection.md](docs/02-technology-selection.md)   | Decision log, SQL vs NoSQL, ADRs                                               |
-| [docs/03-architecture.md](docs/03-architecture.md)                   | Architecture, API contract, data model, security                               |
-| [docs/04-task-plan.md](docs/04-task-plan.md)                         | Task breakdown and traceability                                                |
-| [docs/05-progress.md](docs/05-progress.md)                           | What is done, with evidence, and known issues                                  |
-| [docs/07-poc-walkthrough.md](docs/07-poc-walkthrough.md)             | Every feature explained end to end, mapped to the React to Full Stack 101 path |
-| [docs/perf.md](docs/perf.md)                                         | Query plans and timings                                                        |
-| [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                                            |
-| http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                                                |
+| Document                                                             | What it covers                                                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [docs/01-requirements-analysis.md](docs/01-requirements-analysis.md) | Requirements register, assumptions, open questions                                                |
+| [docs/02-technology-selection.md](docs/02-technology-selection.md)   | Decision log, SQL vs NoSQL, ADRs                                                                  |
+| [docs/03-architecture.md](docs/03-architecture.md)                   | Architecture, API contract, data model, security                                                  |
+| [docs/04-task-plan.md](docs/04-task-plan.md)                         | Task breakdown and traceability                                                                   |
+| [docs/05-progress.md](docs/05-progress.md)                           | What is done, with evidence, and known issues                                                     |
+| [docs/verification.md](docs/verification.md)                         | Every requirement checked, with what was run and when                                             |
+| [docs/201/](docs/201/)                                               | One teaching record per 201 task: what, why, how, rejected alternatives, check-yourself questions |
+| [docs/07-poc-walkthrough.md](docs/07-poc-walkthrough.md)             | Every feature explained end to end, mapped to the React to Full Stack 101 path                    |
+| [docs/perf.md](docs/perf.md)                                         | Query plans and timings                                                                           |
+| [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                                                               |
+| http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                                                                   |
 
 ## Known limitations
 
-See [docs/05-progress.md](docs/05-progress.md) for the full list. The main ones: duplicate detection is trigram-based (it misses paraphrases and can flag genuinely different questions, which the "add it anyway" override handles); two people editing one question get a conflict message instead of silently overwriting each other, but the second person must reapply their change; performance was measured at 5,000 questions on one machine (not under load); the question search pages with an offset capped at 10,000 rather than a cursor; sign-in is email and password only (no multi-factor, and no self-service password change or reset: an admin sets passwords); there is no error tracking or tracing service (Sentry/OpenTelemetry); the CI workflow, Let's Encrypt certificates and a live database restore over the running database have not been exercised end to end; and there is no cloud deployment.
+See [docs/05-progress.md](docs/05-progress.md) for the full list. The main ones: duplicate detection is trigram-based (it misses paraphrases and can flag genuinely different questions, which the "add it anyway" override handles); two people editing one question get a conflict message instead of silently overwriting each other, but the second person must reapply their change; performance was measured at up to 10,000 questions on one machine (not under load); the question list pages by cursor, so you step with Previous and Next and cannot jump to page N, and the old `offset` parameter is deprecated; sign-in is email and password only (no multi-factor, and no self-service password change or reset: an admin sets passwords); there is no error tracking or tracing service (Sentry/OpenTelemetry); the CI workflow, Let's Encrypt certificates and a live database restore over the running database have not been exercised end to end; and there is no cloud deployment.

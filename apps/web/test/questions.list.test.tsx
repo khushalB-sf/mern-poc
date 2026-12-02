@@ -30,13 +30,13 @@ describe('question list', () => {
 
   it('reads filters from the URL and sends them to the API', async () => {
     const calls = mockApi({ ...baseHandlers, 'GET /api/questions': { body: page([question()]) } });
-    renderApp('/?q=limiter&tags=technology:nodejs,seniority:senior&page=2');
+    renderApp('/?q=limiter&tags=technology:nodejs,seniority:senior&cursor=abc_-123');
     await screen.findByRole('link', { name: /rate limiter/ });
     const req = calls.find((c) => c.path.startsWith('/api/questions?'))!;
     const sp = new URLSearchParams(req.path.split('?')[1]);
     expect(Object.fromEntries(sp)).toEqual({
       limit: '20',
-      offset: '20',
+      cursor: 'abc_-123',
       q: 'limiter',
       tags: 'seniority:senior,technology:nodejs',
     });
@@ -45,18 +45,19 @@ describe('question list', () => {
     expect(screen.getByRole('checkbox', { name: 'React' })).not.toBeChecked();
   });
 
-  it('ticking a filter updates the URL, requests again from page 1, and shows a removable chip', async () => {
+  it('ticking a filter updates the URL, goes back to the first page, and shows a removable chip', async () => {
     const calls = mockApi({
       ...baseHandlers,
       'GET /api/questions': { body: page([question()], 45) },
     });
-    const { router } = renderApp('/?page=2');
+    const { router } = renderApp('/?cursor=C2');
     await screen.findByRole('link', { name: /rate limiter/ });
     await userEvent.click(screen.getByRole('checkbox', { name: 'React' }));
 
     await waitFor(() => expect(router.state.location.search).toBe('?tags=technology%3Areact'));
     const chip = await screen.findByRole('button', { name: /React\s*Remove filter/ });
-    await waitFor(() => expect(calls.at(-1)!.path).toContain('offset=0'));
+    await waitFor(() => expect(calls.at(-1)!.path).toContain('tags='));
+    expect(calls.at(-1)!.path).not.toContain('cursor='); // a new search starts at the first page
     await userEvent.click(chip);
     await waitFor(() => expect(router.state.location.search).toBe(''));
     expect(screen.getByRole('checkbox', { name: 'React' })).not.toBeChecked();
@@ -100,19 +101,64 @@ describe('question list', () => {
     expect(router.state.historyAction).toBe('REPLACE');
   });
 
-  it('pages forward with the right offset and says where you are', async () => {
-    const calls = mockApi({
+  /** Two pages: the first hands out cursor C2, the second is the last. Anything else is a 404, so a wrong request fails loudly. */
+  const twoPages = () =>
+    mockApi({
       ...baseHandlers,
-      'GET /api/questions': { body: page([question()], 45) },
+      'GET /api/questions': ({ url }) => {
+        const cursor = url.searchParams.get('cursor');
+        if (cursor === null)
+          return { body: page([question({ id: 'a', text: 'First page question' })], 25, 'C2') };
+        if (cursor === 'C2')
+          return { body: page([question({ id: 'b', text: 'Second page question' })], 25, null) };
+        return { status: 400, body: { error: { code: 'INVALID_CURSOR', message: 'bad' } } };
+      },
     });
-    renderApp('/');
-    await screen.findByRole('link', { name: /rate limiter/ });
-    expect(screen.getByRole('navigation', { name: 'Pagination' })).toHaveTextContent(
-      '1 to 20 of 45',
-    );
+  const nav = () => screen.getByRole('navigation', { name: 'Pagination' });
+
+  it('steps forward with the cursor the API gave, and back again, and says which page you are on', async () => {
+    const calls = twoPages();
+    const { router } = renderApp('/');
+    await screen.findByRole('link', { name: 'First page question' });
+    expect(nav()).toHaveTextContent('Page 1');
     expect(screen.getByRole('button', { name: /Previous/ })).toBeDisabled();
+
     await userEvent.click(screen.getByRole('button', { name: /Next/ }));
-    await waitFor(() => expect(calls.at(-1)!.path).toContain('offset=20'));
+    await screen.findByRole('link', { name: 'Second page question' });
+    expect(router.state.location.search).toBe('?cursor=C2'); // the current page is in the URL: shareable, Back-safe
+    expect(calls.at(-1)!.path).toContain('cursor=C2');
+    expect(calls.at(-1)!.path).not.toContain('offset');
+    expect(nav()).toHaveTextContent('Page 2');
+    expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled(); // the last page: no nextCursor
+    expect(screen.getByRole('button', { name: /Previous/ })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+    await screen.findByRole('link', { name: 'First page question' });
+    expect(router.state.location.search).toBe('');
+    expect(nav()).toHaveTextContent('Page 1');
+  });
+
+  it('a link opened part-way down (no history) offers First page instead of a Previous that cannot know where to go', async () => {
+    twoPages();
+    const { router } = renderApp('/?cursor=C2');
+    await screen.findByRole('link', { name: 'Second page question' });
+    expect(screen.queryByRole('button', { name: /Previous/ })).not.toBeInTheDocument();
+    expect(nav()).not.toHaveTextContent(/Page \d/); // we do not know the number, so we do not claim one
+    await userEvent.click(screen.getByRole('button', { name: 'First page' }));
+    await screen.findByRole('link', { name: 'First page question' });
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('changing the search while deep in the list starts again from the first page', async () => {
+    const calls = twoPages();
+    const { router } = renderApp('/');
+    await screen.findByRole('link', { name: 'First page question' });
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+    await screen.findByRole('link', { name: 'Second page question' });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'React' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?tags=technology%3Areact'));
+    await waitFor(() => expect(calls.at(-1)!.path).toContain('tags='));
+    expect(calls.at(-1)!.path).not.toContain('cursor=');
   });
 
   it('has no pagination when everything fits on one page', async () => {

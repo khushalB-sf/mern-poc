@@ -1,37 +1,55 @@
 import { Icon } from '../../../shared/ui/Icon';
 import { Button } from '../../../shared/ui/Button';
-import { MAX_OFFSET } from '../filters';
 
 interface Props {
-  page: number;
-  pageSize: number;
-  total: number;
-  onPage: (page: number) => void;
+  /** 1-based page number, or undefined when it is not known (a link opened cold lands part-way down the list). */
+  page: number | undefined;
+  /** On the first page (no cursor): nothing before it. */
+  atFirst: boolean;
+  /** We remember the page before this one, so Previous can go back to it. */
+  canGoBack: boolean;
+  /** The API gave a `nextCursor`. */
+  hasNext: boolean;
+  onPrevious: () => void;
+  onFirst: () => void;
+  onNext: () => void;
 }
 
-export function Pagination({ page, pageSize, total, onPage }: Props) {
-  // Only what the API will serve: the offset is capped, so a huge result set ends at a last reachable page.
-  const reachable = Math.min(total, MAX_OFFSET + pageSize);
-  const pages = Math.max(1, Math.ceil(reachable / pageSize));
-  if (total === 0 || pages === 1) return null;
-  const from = (page - 1) * pageSize + 1;
-  const to = Math.min(page * pageSize, reachable);
+/**
+ * Previous / Next for cursor paging. There are no page numbers to jump to: reaching page N needs page N-1's
+ * last row, so you can only step. Previous works from a remembered stack of earlier cursors; a page opened from
+ * a shared link has no stack, so it offers "First page" instead of a Previous that could not know where to go.
+ */
+export function Pagination({
+  page,
+  atFirst,
+  canGoBack,
+  hasNext,
+  onPrevious,
+  onFirst,
+  onNext,
+}: Props) {
+  if (atFirst && !hasNext) return null; // everything fits on one page
   return (
     <nav
       aria-label="Pagination"
       className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-3 shadow-sm"
     >
-      <Button size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-        <Icon name="chevronLeft" />
-        Previous
-      </Button>
+      {atFirst || canGoBack ? (
+        <Button size="sm" disabled={atFirst} onClick={onPrevious}>
+          <Icon name="chevronLeft" />
+          Previous
+        </Button>
+      ) : (
+        <Button size="sm" onClick={onFirst}>
+          <Icon name="chevronLeft" />
+          First page
+        </Button>
+      )}
       <p className="text-sm text-ink-soft">
-        {from.toLocaleString()} to {to.toLocaleString()} of {total.toLocaleString()}
-        {reachable < total && (
-          <span className="block text-xs">Narrow your search to see the rest.</span>
-        )}
+        {page === undefined ? 'More results' : `Page ${page}`}
       </p>
-      <Button size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+      <Button size="sm" disabled={!hasNext} onClick={onNext}>
         Next
         <Icon name="chevronRight" />
       </Button>

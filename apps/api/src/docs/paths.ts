@@ -244,9 +244,19 @@ export const paths = {
           schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
         },
         {
+          name: 'cursor',
+          in: 'query',
+          schema: { type: 'string' },
+          description:
+            "`page.nextCursor` from the previous response: continue after that page's last question. Its cost does not depend on how deep you are. Opaque and tied to the search that produced it: a malformed cursor, or one from a different kind of search (with or without a keyword), is a 400. Sending `cursor` together with `offset` is a 400.",
+        },
+        {
           name: 'offset',
           in: 'query',
-          schema: { type: 'integer', minimum: 0, maximum: 10000, default: 0 },
+          deprecated: true,
+          schema: { type: 'integer', minimum: 0, maximum: 10000 },
+          description:
+            'Deprecated: skips that many rows, so deep pages are slower (about 16 ms at offset 9,980 on 10,000 questions against 0.2 ms for the first page). Use `cursor`. Defaults to 0 when neither is sent.',
         },
       ],
       responses: {

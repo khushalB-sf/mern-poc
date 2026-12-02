@@ -238,7 +238,7 @@ describe('FR-03..FR-06, FR-17: filter, keyword, pagination (as a user who sees e
     const page = async (offset: number) =>
       (await all()(`/api/questions?limit=2&offset=${offset}`)).body;
     const [p1, p2, p3] = [await page(0), await page(2), await page(4)];
-    expect(p1.page).toEqual({ limit: 2, offset: 0, total: 4 });
+    expect(p1.page).toMatchObject({ limit: 2, offset: 0, total: 4 });
     expect(p3.items).toEqual([]);
     const ids = [...p1.items, ...p2.items].map((i: { id: string }) => i.id);
     expect(new Set(ids).size).toBe(4);
