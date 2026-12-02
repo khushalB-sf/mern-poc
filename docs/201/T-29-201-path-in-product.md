@@ -151,6 +151,8 @@ The 201 page ends with one rule: *you must be able to explain every line you shi
 
 ## Rows that change when T-28 and T-30 merge
 
+> **Applied** in the commit that merged `dev` (T-28, T-30) into this branch: rows 1.11 (Built), 2.7, 2.11 and 1.14 were updated as described below.
+
 The 201 table describes `dev` as it stands. These rows are written to be true *today* and need a small edit after the other branches merge (the tests will not force it, so do it in the merge):
 
 | Row | Today (dev) | After the merge |

@@ -26,7 +26,7 @@
 | T-21 List UI | Done | URL-synced filters and keyword (shareable, Back-safe), debounced search, removable filter chips, skeleton / empty / error / refreshing states, pagination, mobile filter sheet, restricted-question marking |
 | T-22 Form / detail UI | Done | add + edit form (RHF + Zod, counters, inline and server field errors, focus to first error), duplicate dialog with side-by-side comparison and similarity bar, detail with history, role-aware controls, neutral not-found |
 | T-23 Accessibility | Done | axe-core in unit tests (9 screen states) and in **real Chrome on the production build, light and dark, 8 screens each, incl. colour contrast: 0 violations**. Native dialog / fieldset / checkbox semantics, skip link, focus management, reduced motion respected. `eslint-plugin-jsx-a11y` could not be used (it does not support ESLint 10) |
-| T-24 CI | Done, with one fix (T-28) | `.github/workflows/ci.yml`. First GitHub run (push to `main`) was red at one step only, "Dependency audit (critical)" (`cross-spawn`). Fixed on `feat/T-28-close-the-gaps` with a lockfile bump; **a green run on GitHub is confirmed only after that branch is merged and CI re-runs** |
+| T-24 CI | Done, green on GitHub | `.github/workflows/ci.yml`. First GitHub run (push to `main`) was red at one step only, "Dependency audit (critical)" (`cross-spawn`). Fixed by T-28 with a lockfile bump; the T-28 and T-30 pull requests then ran green (checks and e2e) on 2026-12-02 |
 | T-25 Playwright | Done | `apps/web/e2e/journeys.spec.ts`: 11 journeys in real Chromium on their own database, all passing on 2026-12-01 |
 | T-26 README / walkthrough | Done | `README.md`, `docs/docker.md`, `docs/07-poc-walkthrough.md` (every feature, mapped to the 101 path) and `docs/06-security-review.md` all exist. *(This row used to say the walkthrough and security review were not written.)* |
 | T-27 final verification | Done (T-28) | `docs/verification.md`: every requirement marked verified / superseded / not built / not verified, each citing something run on 2026-12-01, plus a clean-clone `docker compose up` in an isolated project (healthy, migrated, 1,507 questions, login works) |
@@ -37,9 +37,9 @@ One branch per task, cut from `dev`. Each task has its own teaching record in `d
 
 | Task | Status | Record |
 |---|---|---|
-| T-28 Close the gaps the repo already admits | Done on branch `feat/T-28-close-the-gaps` (not merged) | `docs/201/T-28-close-the-gaps.md` |
-| T-29 Put the 201 path inside the product | See its branch | `docs/201/T-29-201-path-in-product.md` |
-| T-30 Cursor pagination for the question list | See its branch | `docs/201/T-30-cursor-pagination.md` |
+| T-28 Close the gaps the repo already admits | Done, merged to `dev` | `docs/201/T-28-close-the-gaps.md` |
+| T-29 Put the 201 path inside the product | Done, merged to `dev` | `docs/201/T-29-201-path-in-product.md` |
+| T-30 Cursor pagination for the question list | Done, merged to `dev` | `docs/201/T-30-cursor-pagination.md` |
 
 **Test status:** run `npm test -w @qb/api` and `npm test -w @qb/web` (both green; `npm run test:cov -w @qb/api` for coverage). Counts are deliberately not written here any more: they went stale within a week. The red-team results and coverage figures are in `06-security-review.md`.
 **Mutation checks (each restored afterwards):** dropping the visibility predicate from search fails 11 tests and from get-by-id fails the IMP-02 test; dropping the edit-permission check fails 5; making the duplicate search see restricted rows fails 2; returning 403 instead of 404 for invisible edits fails 5.
