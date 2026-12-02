@@ -316,12 +316,12 @@ export const DECISION_AREAS: DecisionArea[] = [
         cost: 'A true purge needs deliberate, ordered deletes.',
       },
       {
-        title: 'The database says department; the API still says client',
+        title: 'The API says department, after a three-step change (it used to say client)',
         chosen:
-          'The tables (department, department_grant, department_tag), the Prisma models and the server code say department. The public API (the /clients paths, clientId fields and audit event names) still says client, so callers and old audit rows are unaffected.',
-        why: 'The interface and docs always said department, so the database now matches them. Renaming the API as well would break every caller and rewrite history for no behaviour gain.',
-        instead: 'Renaming the API too, or leaving the table called client.',
-        cost: 'Two words for one thing at the API boundary, explained in a glossary.',
+          'The tables, the server code and the public API all say department. The API was renamed with expand and contract: (1) accept and return both names, (2) move the web app to the new ones, (3) deprecate the old names with a Deprecation header, check that nothing still sent them, then remove them. Each step was deployable on its own. The audit log keeps the old spelling (client event names and the clientId payload key) because it is append-only.',
+        why: 'A public contract is a promise to callers you cannot see (an old browser tab, a bookmark). Renaming in one step breaks them; three steps break no one, and the last step is only taken once the evidence says it is safe.',
+        instead: 'Leaving the API saying client for ever, or renaming it in one step.',
+        cost: 'Three deployable steps instead of one search-and-replace, and a permanent exception for audit rows. The runbook in docs/runbook-migrations.md says how to do it again.',
       },
       {
         title: 'A question’s department never changes',

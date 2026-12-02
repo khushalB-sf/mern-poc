@@ -56,7 +56,12 @@ function Detail({ children }: Readonly<{ children: ReactNode }>) {
 function RolesPanel() {
   return (
     <Detail>
-      <div className="overflow-x-auto rounded-md border border-line bg-surface">
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label="What each role can do"
+        className="overflow-x-auto rounded-md border border-line bg-surface"
+      >
         <table className="w-full text-left text-sm">
           <caption className="sr-only">What each role can do</caption>
           <thead>
@@ -98,9 +103,14 @@ function RolesPanel() {
 function GrantsPanel() {
   return (
     <Detail>
-      <div className="overflow-x-auto rounded-md border border-line bg-surface">
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label="Demo accounts, their role and department grants"
+        className="overflow-x-auto rounded-md border border-line bg-surface"
+      >
         <table className="w-full text-left text-sm">
-          <caption className="sr-only">Demo accounts, their role and client grants</caption>
+          <caption className="sr-only">Demo accounts, their role and department grants</caption>
           <thead>
             <tr className="border-b border-line text-ink-soft">
               <th scope="col" className={th}>
@@ -159,7 +169,12 @@ function FlowPanel() {
 
       <div>
         <h3 className="font-semibold">What each answer means</h3>
-        <div className="mt-2 overflow-x-auto rounded-md border border-line bg-surface">
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label="Response statuses and where they come from"
+          className="mt-2 overflow-x-auto rounded-md border border-line bg-surface"
+        >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Response statuses and where they come from</caption>
             <thead>
@@ -196,7 +211,12 @@ function FlowPanel() {
 
       <div>
         <h3 className="font-semibold">Four requests, traced</h3>
-        <div className="mt-2 overflow-x-auto rounded-md border border-line bg-surface">
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label="Example requests and where each one stops"
+          className="mt-2 overflow-x-auto rounded-md border border-line bg-surface"
+        >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Example requests and where each one stops</caption>
             <thead>

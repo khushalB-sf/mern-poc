@@ -49,9 +49,15 @@ describe('OpenAPI document', () => {
     const { schemas } = (await getSpec()).components;
     expect(schemas.CreateQuestionBody!.required).toEqual(['text']);
     expect(Object.keys(schemas.CreateQuestionBody!.properties!)).toEqual(
-      expect.arrayContaining(['text', 'answerNotes', 'clientId', 'tags', 'confirmNotDuplicate']),
+      expect.arrayContaining([
+        'text',
+        'answerNotes',
+        'departmentId',
+        'tags',
+        'confirmNotDuplicate',
+      ]),
     );
-    // clientId is immutable, so it must not be editable through PATCH
+    // departmentId is immutable, so it must not be editable through PATCH
     expect(Object.keys(schemas.PatchQuestionBody!.properties!)).toEqual([
       'text',
       'answerNotes',

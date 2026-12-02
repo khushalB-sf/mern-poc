@@ -11,7 +11,7 @@ import {
   getHistory,
   getQuestion,
   getSummary,
-  listClients,
+  listMyDepartments,
   listQuestions,
   listTags,
   reviewQuestion,
@@ -44,7 +44,7 @@ export const useHistory = (id: string) =>
     retry: false,
   });
 
-// The taxonomy and a user's clients rarely change within a session.
+// The taxonomy and a user's departments rarely change within a session.
 const CATEGORY_ORDER = ['technology', 'seniority', 'type'];
 const rank = (slug: string) => {
   const i = CATEGORY_ORDER.indexOf(slug);
@@ -54,7 +54,7 @@ const rank = (slug: string) => {
 // `forFilter` narrows Technology to the caller's departments (the list page's filter bar only).
 /** After the API says the taxonomy changed under us, fetch the current tags and departments. */
 export const refreshTaxonomy = (qc: QueryClient) =>
-  Promise.all(['tags', 'clients'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  Promise.all(['tags', 'departments'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 
 /** Lists, the reviewer's queue count and notifications all change when a question does. */
 const refreshQuestions = (qc: QueryClient) =>
@@ -86,10 +86,10 @@ export const useTags = (forFilter = false) =>
       [...categories].sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name)),
   });
 
-export const useClients = () =>
+export const useMyDepartments = () =>
   useQuery({
-    queryKey: ['clients'],
-    queryFn: ({ signal }) => listClients(signal),
+    queryKey: ['departments'],
+    queryFn: ({ signal }) => listMyDepartments(signal),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
   });

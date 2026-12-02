@@ -144,21 +144,21 @@ The full command reference, with expected output, is in [docs/docker.md](docs/do
 
 Everything is in `.env` (copy of `.env.example`). Notable settings:
 
-| Setting                                                   | Meaning                                                                                                                                                                                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                 | Token signing secrets. The defaults are dev-only placeholders; replace them (`openssl rand -base64 48`) for anything shared. The API refuses the placeholders when `COOKIE_SECURE=true`.                                 |
-| `COOKIE_SECURE`                                           | `true` only when served over https. Safari drops secure cookies on plain `http://localhost`.                                                                                                                             |
-| `SEED_ON_START`                                           | Seed demo data on start when the database is empty.                                                                                                                                                                      |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The first admin of a real deployment, created by the `migrate` job when there is no active admin (set both; password 12+ characters). Use this instead of the demo seed.                                                 |
-| `METRICS_TOKEN`                                           | Enables `GET /api/metrics` (Prometheus) for `Authorization: Bearer <token>`. Unset: the endpoint does not exist.                                                                                                         |
-| `REDIS_URL`                                               | Shared store for the rate limits when running more than one API process. Unset: counters live in memory. Redis down: limits stop applying rather than failing requests.                                                  |
-| `DB_STATEMENT_TIMEOUT_MS`                                 | Aborts any database statement that runs longer (default 15,000).                                                                                                                                                         |
-| `ALLOWED_ORIGINS`                                         | Origins allowed to make state-changing requests (CSRF check). Same-origin requests are always allowed.                                                                                                                   |
-| `DOCS_ENABLED`                                            | Serves Swagger UI at `/api/docs`. Off by default in production; `.env.example` sets it to `true` for the local demo.                                                                                                     |
-| `TRUST_PROXY`                                             | Number of reverse proxies whose `X-Forwarded-For` is trusted (default `0`; Compose sets `1` for nginx). Only above 0 if clients cannot reach the API port directly.                                                      |
-| `RATE_LIMIT_OTHER_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN`     | Per-user allowance (120/min) shared by `/tags`, `/clients` and `/admin/*`, and per-address allowance (30/min) for `/auth/refresh` and `/auth/logout`. The questions API has its own (`RATE_LIMIT_API_PER_MIN`, 120/min). |
-| `RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LOGIN_IP_PER_MIN` | Failed-login limits per IP and email (5) and per IP across all emails (30).                                                                                                                                              |
-| `VITE_SHOW_DEMO_ACCOUNTS`                                 | Shows the Demo accounts panel on the login page; clicking one fills in the email **and the demo password** (which is therefore in the web bundle). Set `false` for real deployments (Compose defaults it to `false`).    |
+| Setting                                                   | Meaning                                                                                                                                                                                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                 | Token signing secrets. The defaults are dev-only placeholders; replace them (`openssl rand -base64 48`) for anything shared. The API refuses the placeholders when `COOKIE_SECURE=true`.                                     |
+| `COOKIE_SECURE`                                           | `true` only when served over https. Safari drops secure cookies on plain `http://localhost`.                                                                                                                                 |
+| `SEED_ON_START`                                           | Seed demo data on start when the database is empty.                                                                                                                                                                          |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The first admin of a real deployment, created by the `migrate` job when there is no active admin (set both; password 12+ characters). Use this instead of the demo seed.                                                     |
+| `METRICS_TOKEN`                                           | Enables `GET /api/metrics` (Prometheus) for `Authorization: Bearer <token>`. Unset: the endpoint does not exist.                                                                                                             |
+| `REDIS_URL`                                               | Shared store for the rate limits when running more than one API process. Unset: counters live in memory. Redis down: limits stop applying rather than failing requests.                                                      |
+| `DB_STATEMENT_TIMEOUT_MS`                                 | Aborts any database statement that runs longer (default 15,000).                                                                                                                                                             |
+| `ALLOWED_ORIGINS`                                         | Origins allowed to make state-changing requests (CSRF check). Same-origin requests are always allowed.                                                                                                                       |
+| `DOCS_ENABLED`                                            | Serves Swagger UI at `/api/docs`. Off by default in production; `.env.example` sets it to `true` for the local demo.                                                                                                         |
+| `TRUST_PROXY`                                             | Number of reverse proxies whose `X-Forwarded-For` is trusted (default `0`; Compose sets `1` for nginx). Only above 0 if clients cannot reach the API port directly.                                                          |
+| `RATE_LIMIT_OTHER_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN`     | Per-user allowance (120/min) shared by `/tags`, `/departments` and `/admin/*`, and per-address allowance (30/min) for `/auth/refresh` and `/auth/logout`. The questions API has its own (`RATE_LIMIT_API_PER_MIN`, 120/min). |
+| `RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LOGIN_IP_PER_MIN` | Failed-login limits per IP and email (5) and per IP across all emails (30).                                                                                                                                                  |
+| `VITE_SHOW_DEMO_ACCOUNTS`                                 | Shows the Demo accounts panel on the login page; clicking one fills in the email **and the demo password** (which is therefore in the web bundle). Set `false` for real deployments (Compose defaults it to `false`).        |
 
 ## Troubleshooting
 
@@ -175,7 +175,7 @@ Everything is in `.env` (copy of `.env.example`). Notable settings:
 ## Project layout
 
 ```
-apps/api/       Express API: modules/{auth,questions,tags,clients,notifications,admin,audit}, prisma/, seed, tests
+apps/api/       Express API: modules/{auth,questions,tags,departments,notifications,admin,audit}, prisma/, seed, tests
 apps/web/       React UI: features/{auth,questions,admin,notifications,how-it-works}, shared/{api,ui}, nginx config, tests, e2e/
 docs/           requirements, technology decisions (ADRs), architecture, task plan, progress, perf notes, security review
 deploy/         Caddyfile for the optional TLS profile
@@ -184,7 +184,7 @@ scripts/        backup.sh and restore.sh (database dumps)
 compose.yaml    db + migrate job + api + web (+ caddy with --profile tls)
 ```
 
-Glossary: the product says **department**; the database tables and server code say `department`, while the public API paths and fields still say `client` (`/clients`, `clientId`). See the glossary in [docs/03-architecture.md](docs/03-architecture.md).
+Glossary: the product, the database, the server code and the public API all say **department** (the API used to say `client`; T-32 finished that rename). Only the append-only audit log keeps the old spelling. See the glossary in [docs/03-architecture.md](docs/03-architecture.md).
 
 Key design rule: `apps/api/src/modules/questions/question.repo.ts` is the **only** file that reads the question tables, and every function in it takes the acting user and applies the client-visibility rule inside the SQL. A test fails if any other file touches them.
 

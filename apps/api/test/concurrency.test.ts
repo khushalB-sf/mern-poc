@@ -95,7 +95,7 @@ describe('PATCH /questions/:id with expectedUpdatedAt', () => {
     const q = await addQuestion(db, world, {
       text: 'Acme only',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const stale = '2000-01-01T00:00:00.000Z';
     const hidden = await patch(

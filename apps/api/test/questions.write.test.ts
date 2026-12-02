@@ -39,7 +39,7 @@ beforeEach(async () => {
   acmeQ = await addQuestion(db, world, {
     text: ACME_TEXT,
     authorId: users.authorAcme.id,
-    clientId: acme.id,
+    departmentId: acme.id,
     tags: ['technology:nodejs'],
   });
 });
@@ -88,7 +88,7 @@ describe('POST /questions: FR-01, FR-02, FR-15', () => {
     expect(res.body.question).toMatchObject({
       text: 'Explain React reconciliation', // trimmed
       answerNotes: 'Diffing and keys.',
-      client: null,
+      department: null,
       author: { id: world.users.authorA.id },
     });
     expect(res.body.question.tags).toHaveLength(5);
@@ -132,7 +132,7 @@ describe('POST /questions: FR-01, FR-02, FR-15', () => {
     ['unknown tag value', { text: 'Valid text here', tags: ['technology:cobol'] }],
     ['malformed tag', { text: 'Valid text here', tags: ['react'] }],
     ['tags not an array', { text: 'Valid text here', tags: 'technology:react' }],
-    ['bad clientId', { text: 'Valid text here', clientId: 'nope' }],
+    ['bad departmentId', { text: 'Valid text here', departmentId: 'nope' }],
     ['unknown field', { text: 'Valid text here', admin: true }],
     ['notes over 10000 chars', { text: 'Valid text here', answerNotes: 'x'.repeat(10_001) }],
   ])('SEC-01: %s is a 400 and nothing is written', async (_n, body) => {
@@ -154,18 +154,18 @@ describe('POST /questions: FR-01, FR-02, FR-15', () => {
   it('IMP-05: a client can be set only with a grant; ungranted looks like a nonexistent client', async () => {
     const ok = await post(world.users.authorAcme, {
       text: 'Acme only rollout checklist',
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     expect(ok.status).toBe(201);
-    expect(ok.body.question.client).toMatchObject({ id: world.acme.id });
+    expect(ok.body.question.department).toMatchObject({ id: world.acme.id });
 
     const denied = await post(world.users.authorA, {
       text: 'Sneaky client attach',
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const missing = await post(world.users.authorA, {
       text: 'Sneaky client attach',
-      clientId: '00000000-0000-4000-8000-000000000000',
+      departmentId: '00000000-0000-4000-8000-000000000000',
     });
     expect(denied.status).toBe(404);
     expect(denied.body).toEqual(missing.body);
@@ -349,7 +349,7 @@ describe('PATCH /questions/:id: AUTH-03 edit matrix (direct by ID)', () => {
 
   it.each([
     ['empty body', {}],
-    ['clientId (immutable)', { clientId: '00000000-0000-4000-8000-000000000000' }],
+    ['departmentId (immutable)', { departmentId: '00000000-0000-4000-8000-000000000000' }],
     ['empty text', { text: '' }],
     ['unknown tag', { tags: ['technology:cobol'] }],
     ['unknown field', { authorId: 'x' }],
@@ -360,8 +360,8 @@ describe('PATCH /questions/:id: AUTH-03 edit matrix (direct by ID)', () => {
     expect(await counts()).toEqual(before);
   });
 
-  it('IMP-05: clientId cannot be changed or added by anyone, even the author', async () => {
-    const res = await patch(world.users.authorA, globalByA.id, { clientId: world.acme.id });
+  it('IMP-05: departmentId cannot be changed or added by anyone, even the author', async () => {
+    const res = await patch(world.users.authorA, globalByA.id, { departmentId: world.acme.id });
     expect(res.status).toBe(400);
     expect(
       (await db.question.findUnique({ where: { id: globalByA.id } }))!.departmentId,
@@ -470,7 +470,7 @@ describe('edits and history: FR-15, AUD-01', () => {
     const hist = await request(ctx.app)
       .get(`/api/questions/${forced.body.question.id}/history`)
       .set('Cookie', as(world.users.authorA));
-    // forced question carries a clientId? no: it is global, so authorA can read it.
+    // forced question carries a departmentId? no: it is global, so authorA can read it.
     expect(hist.status).toBe(200);
     const body = JSON.stringify(hist.body);
     expect(body).not.toContain(acmeQ.id);

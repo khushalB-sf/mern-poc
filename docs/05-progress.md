@@ -40,6 +40,7 @@ One branch per task, cut from `dev`. Each task has its own teaching record in `d
 | T-28 Close the gaps the repo already admits | Done, merged to `dev` | `docs/201/T-28-close-the-gaps.md` |
 | T-29 Put the 201 path inside the product | Done, merged to `dev` | `docs/201/T-29-201-path-in-product.md` |
 | T-30 Cursor pagination for the question list | Done, merged to `dev` | `docs/201/T-30-cursor-pagination.md` |
+| T-32 Expand-and-contract: client → department API rename | Done on branch `feat/T-32-expand-contract-department` (PR #5) | `docs/201/T-32-expand-and-contract.md`, `docs/runbook-migrations.md` |
 
 **Test status:** run `npm test -w @qb/api` and `npm test -w @qb/web` (both green; `npm run test:cov -w @qb/api` for coverage). Counts are deliberately not written here any more: they went stale within a week. The red-team results and coverage figures are in `06-security-review.md`.
 **Mutation checks (each restored afterwards):** dropping the visibility predicate from search fails 11 tests and from get-by-id fails the IMP-02 test; dropping the edit-permission check fails 5; making the duplicate search see restricted rows fails 2; returning 403 instead of 404 for invisible edits fails 5.

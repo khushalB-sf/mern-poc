@@ -9,7 +9,7 @@ const resultCount = () =>
 const restricted = question({
   id: 'q2',
   text: 'How does Acme ship?',
-  client: { id: 'c1', name: 'Acme' },
+  department: { id: 'c1', name: 'Acme' },
   tags: [{ category: 'technology', value: 'react' }],
 });
 
@@ -199,18 +199,18 @@ describe('question list', () => {
     expect(await screen.findByRole('link', { name: /rate limiter/ })).toBeInTheDocument();
   });
 
-  it('filters by client when the user has clients', async () => {
+  it('filters by client when the user has departments', async () => {
     const calls = mockApi({ ...baseHandlers, 'GET /api/questions': { body: page([question()]) } });
     renderApp('/');
     await screen.findByRole('link', { name: /rate limiter/ });
     await userEvent.click(await screen.findByRole('radio', { name: 'Acme only' }));
-    await waitFor(() => expect(calls.at(-1)!.path).toContain('clientId=c1'));
+    await waitFor(() => expect(calls.at(-1)!.path).toContain('departmentId=c1'));
   });
 
-  it('hides the client filter when the user has no clients', async () => {
+  it('hides the client filter when the user has no departments', async () => {
     mockApi({
       ...baseHandlers,
-      'GET /api/clients': { body: { items: [] } },
+      'GET /api/departments': { body: { items: [] } },
       'GET /api/questions': { body: page([question()]) },
     });
     renderApp('/');

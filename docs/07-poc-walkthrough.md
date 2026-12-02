@@ -90,8 +90,8 @@ Where each step is: steps 1-7 in `http/app.ts` (`createApp`, in that order); 8-1
 - *Environment*: nothing secret is in code; `.env` is git-ignored and Docker passes variables explicitly.
 
 **HTTP and REST points**
-- Resources are nouns: `/questions`, `/questions/:id`, `/questions/:id/history`, `/admin/users`. Actions that are not plain CRUD are sub-resources: `POST /questions/:id/review`, `POST /admin/clients/:id/restore`.
-- Methods carry meaning: `GET` reads and changes nothing; `POST` creates or performs an action; `PATCH` partial update; `PUT /admin/users/:id/clients` replaces a set; `DELETE` soft-deletes.
+- Resources are nouns: `/questions`, `/questions/:id`, `/questions/:id/history`, `/admin/users`. Actions that are not plain CRUD are sub-resources: `POST /questions/:id/review`, `POST /admin/departments/:id/restore`.
+- Methods carry meaning: `GET` reads and changes nothing; `POST` creates or performs an action; `PATCH` partial update; `PUT /admin/users/:id/departments` replaces a set; `DELETE` soft-deletes.
 - Status codes are chosen on purpose: `201` create, `204` nothing to return, `400` invalid input, `401` not signed in, `403` signed in but not allowed, `404` missing **or not yours to know about**, `409` conflict (duplicate, edit conflict, already reviewed, last admin), `429` rate limited.
 - Headers: `X-Request-Id` (correlate a user report with a log line), `Cache-Control: no-store`, CSP and friends from helmet.
 
@@ -104,7 +104,7 @@ Where each step is: steps 1-7 in `http/app.ts` (`createApp`, in that order); 8-1
 | Model (table) | Purpose | Notable design |
 |---|---|---|
 | `AppUser` (`app_user`) | Accounts | unique email; `active` flag; `deleted_at` (soft delete) |
-| `Department` (`department`) | A **department** (the API still says "client") | unique name; `deleted_at` |
+| `Department` (`department`) | A **department** (the API used to say "client"; renamed in T-32) | unique name; `deleted_at` |
 | `DepartmentGrant` (`department_grant`) | "this user may see this department" | composite primary key (user, department): the visibility check is a key lookup |
 | `Question` | Text, answer notes, author, optional department, status, reviewer, review note | `department_id` set at creation and never changed; `deleted_at`; **no unique constraint on text** by design |
 | `TagCategory`, `Tag` | Categories (technology, seniority, type) and their values | `archived_at` hides a tag without removing it from old questions |
@@ -263,21 +263,21 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 
 ### C10. Admin: users
 - **Web**: `admin/AdminUsersPage.tsx` + `UserDialog.tsx`: search by name/email (debounced), **Load more** (cursor paging), add/edit dialog (name, email, role, active, password, department checkboxes), delete with confirm, a **Deleted users** list with Restore.
-- **API** (`modules/admin/routes.ts`, all behind `requireAuth` → rate limit → `requireRole('ADMIN')`): `GET/POST /admin/users`, `PATCH/DELETE /admin/users/:id`, `PUT /admin/users/:id/clients`, `POST /admin/users/:id/restore`.
+- **API** (`modules/admin/routes.ts`, all behind `requireAuth` → rate limit → `requireRole('ADMIN')`): `GET/POST /admin/users`, `PATCH/DELETE /admin/users/:id`, `PUT /admin/users/:id/departments`, `POST /admin/users/:id/restore`.
 - **Logic** (`admin/users.ts`): email unique (409 `EMAIL_EXISTS`), password hashed before the transaction (Argon2 is slow by design); you cannot change your own role or deactivate yourself; **the last active admin cannot be removed or demoted** (checked inside the transaction, so two admins can't demote each other at once); setting a password or deactivating signs the user out everywhere; a restored user comes back **inactive** until activated.
 - **Database**: `app_user`, `department_grant` (replaced as a set), `refresh_token` (revoked), `audit_event` (`USER_CREATED`, `USER_UPDATED`, `USER_ROLE_CHANGED`, `USER_DELETED`, `USER_RESTORED`, `USER_CLIENTS_CHANGED`).
 - **Tests**: `admin.test.ts`, `admin.manage.test.ts`, `admin.paging.test.ts`; the `%`/`_` in a search is escaped so it finds them literally.
 
 ### C11. Admin: departments
 - **Web**: `AdminDepartmentsPage.tsx` (list with user counts, create/edit dialog, delete confirm that first shows the **impact**, deleted list with Restore).
-- **API**: `GET/POST /admin/clients`, `PATCH/DELETE /admin/clients/:id`, `GET /admin/clients/:id/impact`, `POST /admin/clients/:id/restore`.
+- **API**: `GET/POST /admin/departments`, `PATCH/DELETE /admin/departments/:id`, `GET /admin/departments/:id/impact`, `POST /admin/departments/:id/restore`.
 - **Logic** (`admin/departments.ts`): unique name (409 `DEPARTMENT_EXISTS`); `impact` = how many questions, how many pending, how many users, how many technologies would be hidden; **delete** hides the department (its questions disappear via the visibility rule) and archives the technologies **only it used**, tagging them with `archived_by_department_id`; **restore** brings back exactly those, and a technology an admin archived by hand stays archived.
 - **Tests**: `admin.manage.test.ts`, web `admin.departments.test.tsx`, `admin.restore.test.tsx`.
 
 ### C12. Admin: technologies per department, and "Other"
 - **Requirement**: a Python question should offer Django, not React; a shared technology like Node.js appears under two departments but is one technology.
 - **Web**: `DepartmentTechnologies.tsx` (inside the department dialog: active list with Rename/Remove, Archived list with Restore, suggestions of technologies other departments already have), `OtherTechnologies.tsx` (technologies with no department).
-- **API**: `GET/POST /admin/clients/:id/technologies`, `DELETE/POST …/technologies/:tagId[/restore]`, `PATCH /admin/technologies/:id`, `GET /admin/technologies/other`, archive/restore for "Other".
+- **API**: `GET/POST /admin/departments/:id/technologies`, `DELETE/POST …/technologies/:tagId[/restore]`, `PATCH /admin/technologies/:id`, `GET /admin/technologies/other`, archive/restore for "Other".
 - **Logic** (`admin/technologies.ts`): names are matched by a normalised key (`keyOf`: NFKC, lower-case, ignore spaces `.` `-` `_`) so "Next.js" and "next js" are one technology; the stored `value` is a URL-safe slug (`slugOf`: `C++` → `c-plus-plus`); adding links an existing technology or creates it; **remove** unlinks when shared, archives when exclusive; concurrent adds of the same name are handled by retrying on the unique-constraint error.
 - **Database**: `tag`, `department_tag`, `audit_event` (`TAG_CREATED`, `TAG_LINKED`, `TAG_UNLINKED`, `TAG_ARCHIVED`, `TAG_RESTORED`, `TAG_UPDATED`).
 - **Tests**: `admin.manage.test.ts`, `properties.test.ts` (name keys/slugs over generated input), web `department.technologies.test.tsx`, `admin.other.test.tsx`.
@@ -300,7 +300,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 - **Tests**: `audit.viewer.test.ts`, `audit.immutable.test.ts`, `pure.examples.test.ts` + `properties.test.ts` (CSV safety).
 
 ### C16. Reference data used by every screen
-- `GET /api/tags` (`?for=filter` narrows Technology to the caller's departments and hides archived) and `GET /api/clients` (only the departments **you** hold, each with its technologies). Both go through the same rate limit as the admin pages. Used to build filters and the form.
+- `GET /api/tags` (`?for=filter` narrows Technology to the caller's departments and hides archived) and `GET /api/departments` (only the departments **you** hold, each with its technologies). Both go through the same rate limit as the admin pages. Used to build filters and the form.
 
 ### C17. How-it-works page, API docs, health, metrics
 - **How it works** (`/how-it-works`, public): this application explained in the browser with feature walkthroughs, roles, grants, request flow, database and security tabs.

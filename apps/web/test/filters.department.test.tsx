@@ -18,7 +18,7 @@ const tags = {
     { slug: 'seniority', name: 'Seniority level', tags: [{ value: 'mid', label: 'Mid' }] },
   ],
 };
-const clients = {
+const departments = {
   items: [
     { id: 'c1', name: 'MERN', technologies: ['react'] },
     { id: 'c2', name: 'Python', technologies: ['django'] },
@@ -28,7 +28,7 @@ const clients = {
 const handlers = {
   ...baseHandlers,
   'GET /api/tags': { body: tags },
-  'GET /api/clients': { body: clients },
+  'GET /api/departments': { body: departments },
   'GET /api/questions': { body: page([question()]) },
 };
 
@@ -72,7 +72,7 @@ describe('list filters: technology follows the department', () => {
     await screen.findByRole('link', { name: /rate limiter/ });
     await chooseDepartment('Python only');
     await screen.findByRole('link', { name: /rate limiter/ });
-    expect(router.state.location.search).toContain('clientId=c2');
+    expect(router.state.location.search).toContain('departmentId=c2');
     expect(router.state.location.search).not.toContain('react');
     expect(router.state.location.search).toContain('seniority%3Amid');
   });

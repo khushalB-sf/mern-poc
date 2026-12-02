@@ -20,9 +20,9 @@ describe('D1 authenticated responses are never cached', () => {
     '/api/auth/me',
     '/api/questions',
     '/api/tags',
-    '/api/clients',
+    '/api/departments',
     '/api/admin/users',
-    '/api/admin/clients',
+    '/api/admin/departments',
     '/api/admin/deleted-questions',
   ])('GET %s sends Cache-Control: no-store', async (path) => {
     const res = await request(app).get(path).set('Cookie', cookie());

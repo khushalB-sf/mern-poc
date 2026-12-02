@@ -68,8 +68,8 @@ describe('question detail', () => {
     expect(screen.queryAllByRole('link', { name: /Edit question/ })).toHaveLength(0);
   });
 
-  it('marks a client-restricted question', async () => {
-    mockApi(handlers(question({ client: { id: 'c1', name: 'Acme' } })));
+  it('marks a department-restricted question', async () => {
+    mockApi(handlers(question({ department: { id: 'c1', name: 'Acme' } })));
     renderApp('/questions/q1');
     expect(await screen.findByText('Acme only')).toBeInTheDocument();
   });

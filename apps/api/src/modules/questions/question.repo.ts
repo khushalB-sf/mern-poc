@@ -21,7 +21,7 @@ export interface SearchFilters {
   q?: string | undefined;
   /** Each inner array is an OR-set of tag ids; the groups are AND'ed. */
   tagGroups: string[][];
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   status?: QuestionStatus | undefined;
   /** Only questions the actor wrote (still limited to what they may see). */
   mine?: boolean | undefined;
@@ -36,7 +36,7 @@ export interface QuestionView {
   id: string;
   text: string;
   answerNotes: string;
-  client: { id: string; name: string } | null;
+  department: { id: string; name: string } | null;
   tags: { category: string; value: string }[];
   author: { id: string; name: string };
   status: QuestionStatus;
@@ -52,8 +52,8 @@ interface Row {
   answerNotes: string;
   createdAt: Date;
   updatedAt: Date;
-  clientId: string | null;
-  clientName: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
   authorId: string;
   authorName: string;
   status: QuestionStatus;
@@ -101,7 +101,7 @@ const visible = (actor: Actor) => {
 };
 
 const COLUMNS = Prisma.sql`q.id, q."text", q.answer_notes AS "answerNotes", q.created_at AS "createdAt",
-         q.updated_at AS "updatedAt", q.department_id AS "clientId", c.name AS "clientName",
+         q.updated_at AS "updatedAt", q.department_id AS "departmentId", c.name AS "departmentName",
          q.author_id AS "authorId", u.name AS "authorName", q.status,
          q.review_note AS "reviewNote", q.reviewed_at AS "reviewedAt",
          q.reviewed_by_id AS "reviewerId", rv.name AS "reviewerName"`;
@@ -126,29 +126,32 @@ async function withTags(db: Queryable, rows: Row[]): Promise<QuestionView[]> {
     list.push({ category: t.category, value: t.value });
     byQuestion.set(t.questionId, list);
   }
-  return rows.map((r) => ({
-    id: r.id,
-    text: r.text,
-    answerNotes: r.answerNotes,
-    client: r.clientId ? { id: r.clientId, name: r.clientName! } : null,
-    tags: byQuestion.get(r.id) ?? [],
-    author: { id: r.authorId, name: r.authorName },
-    status: r.status,
-    review: r.reviewerId
-      ? {
-          note: r.reviewNote,
-          reviewer: { id: r.reviewerId, name: r.reviewerName! },
-          at: r.reviewedAt!,
-        }
-      : null,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  }));
+  return rows.map((r) => {
+    const department = r.departmentId ? { id: r.departmentId, name: r.departmentName! } : null;
+    return {
+      id: r.id,
+      text: r.text,
+      answerNotes: r.answerNotes,
+      department,
+      tags: byQuestion.get(r.id) ?? [],
+      author: { id: r.authorId, name: r.authorName },
+      status: r.status,
+      review: r.reviewerId
+        ? {
+            note: r.reviewNote,
+            reviewer: { id: r.reviewerId, name: r.reviewerName! },
+            at: r.reviewedAt!,
+          }
+        : null,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    };
+  });
 }
 
 export async function searchQuestions(db: Queryable, actor: Actor, f: SearchFilters) {
   const conditions = [visible(actor)];
-  if (f.clientId) conditions.push(Prisma.sql`q.department_id = ${f.clientId}::uuid`);
+  if (f.departmentId) conditions.push(Prisma.sql`q.department_id = ${f.departmentId}::uuid`);
   if (f.status) conditions.push(Prisma.sql`q.status = ${f.status}::"QuestionStatus"`);
   if (f.mine) conditions.push(Prisma.sql`q.author_id = ${actor.id}::uuid`);
   if (f.q) {
@@ -289,7 +292,7 @@ export async function insertQuestion(
     text: string;
     answerNotes: string;
     authorId: string;
-    clientId: string | null;
+    departmentId: string | null;
     tagIds: string[];
     /** Set for an admin-authored question: it skips review and is approved by its creator. */
     approvedBy?: string | undefined;
@@ -300,7 +303,7 @@ export async function insertQuestion(
       text: data.text,
       answerNotes: data.answerNotes,
       authorId: data.authorId,
-      departmentId: data.clientId,
+      departmentId: data.departmentId,
       ...(data.approvedBy && {
         status: 'APPROVED' as const,
         reviewedById: data.approvedBy,

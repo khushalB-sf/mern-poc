@@ -228,7 +228,7 @@ describe('who can read them, and the filter works through the real API', () => {
     expect(res.body.page.total).toBe(3);
     for (const item of res.body.items) {
       expect(item.status).toBe('APPROVED');
-      expect(item.client).toBeNull();
+      expect(item.department).toBeNull();
       expect(item.tags).toContainEqual({ category: 'learning-module', value: '1.8' });
     }
   });

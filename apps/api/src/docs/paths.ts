@@ -161,7 +161,7 @@ export const paths = {
       },
     },
   },
-  '/clients': {
+  '/departments': {
     get: {
       tags: ['Reference data'],
       summary: 'Departments you are granted (ADMIN: all). Others are never disclosed',
@@ -199,7 +199,7 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Search and filter questions',
       description:
-        "One database query applies visibility, keyword search, tag filters, counting and paging. **Filters:** values within a category are OR'd, categories are AND'ed, e.g. `tags=technology:react,technology:nodejs,seniority:senior` means (React OR Node) AND Senior. **Keyword:** Postgres full-text search over question text and answer notes (English stemming, `websearch` syntax). Ordered by relevance when `q` is given, otherwise newest first. A user without a client grant gets results identical to a genuine zero-match for anything matching only that client's questions.",
+        "One database query applies visibility, keyword search, tag filters, counting and paging. **Filters:** values within a category are OR'd, categories are AND'ed, e.g. `tags=technology:react,technology:nodejs,seniority:senior` means (React OR Node) AND Senior. **Keyword:** Postgres full-text search over question text and answer notes (English stemming, `websearch` syntax). Ordered by relevance when `q` is given, otherwise newest first. A user without a department grant gets results identical to a genuine zero-match for anything matching only that department's questions.",
       security: secured,
       parameters: [
         {
@@ -218,7 +218,7 @@ export const paths = {
           description: 'Comma-separated `category:value`. Unknown category or value is a 400.',
         },
         {
-          name: 'clientId',
+          name: 'departmentId',
           in: 'query',
           schema: { type: 'string', format: 'uuid' },
           description: 'Only questions of this department (zero results if you are not granted it)',
@@ -270,7 +270,7 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Add a question (AUTHOR starts PENDING; ADMIN is approved at once)',
       description:
-        'Near-duplicates (trigram similarity >= 0.6, compared only against questions you can see) return **409** with the matches and store nothing. If it genuinely differs, resubmit with `confirmNotDuplicate: true`; the override is recorded. `clientId` requires a grant for that client and cannot be changed later.',
+        'Near-duplicates (trigram similarity >= 0.6, compared only against questions you can see) return **409** with the matches and store nothing. If it genuinely differs, resubmit with `confirmNotDuplicate: true`; the override is recorded. `departmentId` requires a grant for that department and cannot be changed later.',
       security: secured,
       requestBody: { required: true, content: json(ref('CreateQuestionBody')) },
       responses: {
@@ -282,9 +282,9 @@ export const paths = {
         401: R[401],
         403: R[403],
         404: errorResponse(
-          '`clientId` unknown or not granted to you (identical)',
+          '`departmentId` unknown or not granted to you (identical)',
           'NOT_FOUND',
-          'Client not found',
+          'Department not found',
         ),
         409: { description: 'Suspected duplicate', content: json(ref('DuplicateError')) },
         429: R[429],
@@ -311,7 +311,7 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Edit a question',
       description:
-        'Visibility is checked first (invisible = 404), then role: the AUTHOR of the question, or an ADMIN (any question), may edit it; everyone else gets 403. A real edit by an author sends the question back to `PENDING` and clears the earlier review; an admin edit leaves the status alone. `clientId` is immutable: sending it is a 400. A no-op edit records nothing. Send `expectedUpdatedAt` (the `updatedAt` you were looking at) and the save is refused with 409 `EDIT_CONFLICT` if someone changed the question since, so one edit never silently overwrites another.',
+        'Visibility is checked first (invisible = 404), then role: the AUTHOR of the question, or an ADMIN (any question), may edit it; everyone else gets 403. A real edit by an author sends the question back to `PENDING` and clears the earlier review; an admin edit leaves the status alone. `departmentId` is immutable: sending it is a 400. A no-op edit records nothing. Send `expectedUpdatedAt` (the `updatedAt` you were looking at) and the save is refused with 409 `EDIT_CONFLICT` if someone changed the question since, so one edit never silently overwrites another.',
       security: secured,
       parameters: [idParam],
       requestBody: { required: true, content: json(ref('PatchQuestionBody')) },

@@ -17,7 +17,7 @@ export interface Question {
   id: string;
   text: string;
   answerNotes: string;
-  client: { id: string; name: string } | null;
+  department: { id: string; name: string } | null;
   tags: TagRef[];
   author: { id: string; name: string };
   status: QuestionStatus;
@@ -39,7 +39,7 @@ export interface TagCategory {
   tags: { value: string; label: string; archived?: boolean; other?: boolean }[];
 }
 
-export interface Client {
+export interface DepartmentRef {
   id: string;
   name: string;
   /** Values of the department's active technologies (only on the signed-in user's own list). */
@@ -66,11 +66,11 @@ export interface HistoryItem {
 /** A user as the admin screens see them. */
 export interface AdminUser extends User {
   active: boolean;
-  clients: Client[];
+  departments: DepartmentRef[];
 }
 
-/** A department (the API calls it a "client") with the number of users granted it. */
-export interface Department extends Client {
+/** A department with the number of users granted it. */
+export interface Department extends DepartmentRef {
   description: string | null;
   userCount: number;
 }
@@ -95,7 +95,7 @@ export interface DeletedQuestion {
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   deletedAt: string;
   author: { id: string; name: string };
-  department: Client | null;
+  department: DepartmentRef | null;
   /** Restoring is blocked until the department is restored. */
   departmentDeleted: boolean;
 }

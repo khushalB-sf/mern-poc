@@ -101,7 +101,7 @@ describe('responses match the OpenAPI document', () => {
     const admin = world.users.admin;
     await call('get', '/api/auth/me', admin);
     await call('get', '/api/tags', admin);
-    await call('get', '/api/clients', admin);
+    await call('get', '/api/departments', admin);
     await call('get', '/api/notifications', admin);
   });
 
@@ -111,7 +111,7 @@ describe('responses match the OpenAPI document', () => {
       body: {
         text: 'What is a closure in JavaScript?',
         answerNotes: 'A function plus its scope.',
-        clientId: world.acme.id,
+        departmentId: world.acme.id,
         tags: ['technology:react', 'seniority:mid'],
       },
     });
@@ -154,7 +154,7 @@ describe('responses match the OpenAPI document', () => {
         name: 'New Person',
         password: 'a-long-password-1',
         role: 'USER',
-        clientIds: [world.acme.id],
+        departmentIds: [world.acme.id],
       },
     });
     const uid = user.body.user.id;
@@ -162,33 +162,33 @@ describe('responses match the OpenAPI document', () => {
       spec: '/admin/users/{id}',
       body: { name: 'Renamed' },
     });
-    await call('put', `/api/admin/users/${uid}/clients`, admin, {
-      spec: '/admin/users/{id}/clients',
-      body: { clientIds: [world.globex.id] },
+    await call('put', `/api/admin/users/${uid}/departments`, admin, {
+      spec: '/admin/users/{id}/departments',
+      body: { departmentIds: [world.globex.id] },
     });
     await call('delete', `/api/admin/users/${uid}`, admin, { spec: '/admin/users/{id}' });
     await call('post', `/api/admin/users/${uid}/restore`, admin, {
       spec: '/admin/users/{id}/restore',
     });
 
-    await call('get', '/api/admin/clients', admin);
-    const dept = await call('post', '/api/admin/clients', admin, {
+    await call('get', '/api/admin/departments', admin);
+    const dept = await call('post', '/api/admin/departments', admin, {
       body: { name: 'Initech', description: 'TPS' },
     });
-    const did = dept.body.client.id;
-    await call('patch', `/api/admin/clients/${did}`, admin, {
-      spec: '/admin/clients/{id}',
+    const did = dept.body.department.id;
+    await call('patch', `/api/admin/departments/${did}`, admin, {
+      spec: '/admin/departments/{id}',
       body: { description: 'Reports' },
     });
-    await call('get', `/api/admin/clients/${did}/impact`, admin, {
-      spec: '/admin/clients/{id}/impact',
+    await call('get', `/api/admin/departments/${did}/impact`, admin, {
+      spec: '/admin/departments/{id}/impact',
     });
-    const tech = await call('post', `/api/admin/clients/${did}/technologies`, admin, {
-      spec: '/admin/clients/{id}/technologies',
+    const tech = await call('post', `/api/admin/departments/${did}/technologies`, admin, {
+      spec: '/admin/departments/{id}/technologies',
       body: { label: 'Rust' },
     });
-    await call('get', `/api/admin/clients/${did}/technologies`, admin, {
-      spec: '/admin/clients/{id}/technologies',
+    await call('get', `/api/admin/departments/${did}/technologies`, admin, {
+      spec: '/admin/departments/{id}/technologies',
     });
     await call('get', '/api/admin/technologies/other', admin);
     const tid = tech.body.technology?.id ?? tech.body.tag?.id;
@@ -197,9 +197,11 @@ describe('responses match the OpenAPI document', () => {
         spec: '/admin/technologies/{id}',
         body: { label: 'Rust lang' },
       });
-    await call('delete', `/api/admin/clients/${did}`, admin, { spec: '/admin/clients/{id}' });
-    await call('post', `/api/admin/clients/${did}/restore`, admin, {
-      spec: '/admin/clients/{id}/restore',
+    await call('delete', `/api/admin/departments/${did}`, admin, {
+      spec: '/admin/departments/{id}',
+    });
+    await call('post', `/api/admin/departments/${did}/restore`, admin, {
+      spec: '/admin/departments/{id}/restore',
     });
 
     await call('get', '/api/admin/tag-categories', admin);

@@ -70,7 +70,7 @@ describe('B2 question routes: role gates', () => {
     const q = await addQuestion(db, world, {
       text: 'Acme B question',
       authorId: world.users.authorB.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const edit = await as(world.users.authorAcme, 'patch', `/api/questions/${q.id}`, {
       text: 'hijacked',
@@ -86,7 +86,7 @@ describe('B2 question routes: role gates', () => {
     const q = await addQuestion(db, world, {
       text: 'Pending in Acme',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       status: 'PENDING',
     });
     const review = { decision: 'APPROVED' };
@@ -112,8 +112,11 @@ describe('B2 question routes: role gates', () => {
         403,
       );
       expect(
-        (await as(u, 'put', `/api/admin/users/${u.id}/clients`, { clientIds: [world.globex.id] }))
-          .status,
+        (
+          await as(u, 'put', `/api/admin/users/${u.id}/departments`, {
+            departmentIds: [world.globex.id],
+          })
+        ).status,
       ).toBe(403);
     }
     expect((await db.appUser.findUniqueOrThrow({ where: { id: world.users.plain.id } })).role).toBe(
@@ -132,7 +135,7 @@ describe('B3 no existence oracle: "not allowed" looks exactly like "does not exi
     const acme = await addQuestion(db, world, {
       text: 'Acme secret roadmap',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const intruder = world.users.authorGlobex;
     const probes: [Method, (id: string) => string, object?][] = [
@@ -156,7 +159,7 @@ describe('B3 no existence oracle: "not allowed" looks exactly like "does not exi
   });
 
   it('creating in a department you are not granted looks like a department that does not exist', async () => {
-    const body = (clientId: string) => ({ text: 'Probe for departments', clientId });
+    const body = (departmentId: string) => ({ text: 'Probe for departments', departmentId });
     same(
       await as(world.users.authorGlobex, 'post', '/api/questions', body(world.acme.id)),
       await as(world.users.authorGlobex, 'post', '/api/questions', body(RANDOM)),
@@ -167,10 +170,10 @@ describe('B3 no existence oracle: "not allowed" looks exactly like "does not exi
     await addQuestion(db, world, {
       text: 'Acme only thing',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const probe = (client: string) =>
-      as(world.users.authorGlobex, 'get', `/api/questions?clientId=${client}`);
+      as(world.users.authorGlobex, 'get', `/api/questions?departmentId=${client}`);
     const real = await probe(world.acme.id);
     expect(real.status).toBe(200); // a valid search, not a 400 that would make the comparison vacuous
     same(real, await probe(RANDOM));
@@ -180,19 +183,19 @@ describe('B3 no existence oracle: "not allowed" looks exactly like "does not exi
     await addQuestion(db, world, {
       text: 'How does Acme price enterprise renewals?',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const res = await as(world.users.authorGlobex, 'post', '/api/questions', {
       text: 'How does Acme price enterprise renewals?',
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
     });
     expect(res.status).toBe(201); // no 409 DUPLICATE_SUSPECTED: that would confirm the restricted question exists
     expect(res.body).not.toHaveProperty('matches');
-    expect(res.body.question.client.name).toBe('Globex'); // created in the caller's own department
+    expect(res.body.question.department.name).toBe('Globex'); // created in the caller's own department
   });
 
   it('departments and their technologies of other teams are never listed', async () => {
-    const res = await as(world.users.authorGlobex, 'get', '/api/clients');
+    const res = await as(world.users.authorGlobex, 'get', '/api/departments');
     expect(res.body.items).toMatchObject([{ name: 'Globex', technologies: ['react'] }]);
     expect(JSON.stringify(res.body)).not.toMatch(/Acme|nodejs/);
   });
@@ -201,7 +204,7 @@ describe('B3 no existence oracle: "not allowed" looks exactly like "does not exi
     const q = await addQuestion(db, world, {
       text: 'Restricted Acme material',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     for (const u of [world.users.plain, world.users.reviewerNoGrant, world.users.authorGlobex]) {
       const list = await as(u, 'get', '/api/questions?q=Restricted');
@@ -218,13 +221,13 @@ describe('B3 no existence oracle: "not allowed" looks exactly like "does not exi
     const pending = await addQuestion(db, world, {
       text: 'Awaiting review one',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       status: 'PENDING',
     });
     const rejected = await addQuestion(db, world, {
       text: 'Rejected one here',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       status: 'REJECTED',
     });
     for (const id of [pending.id, rejected.id]) {
@@ -243,7 +246,7 @@ describe('B4 mass assignment: unknown or privileged fields are rejected, not sil
     deletedAt: null,
     reviewedById: RANDOM,
     createdAt: '2000-01-01',
-    client: { id: RANDOM },
+    department: { id: RANDOM },
   };
   it.each(Object.entries(evil))('POST /questions with %s is a 400', async (key, value) => {
     const res = await as(world.users.authorAcme, 'post', '/api/questions', {
@@ -257,10 +260,10 @@ describe('B4 mass assignment: unknown or privileged fields are rejected, not sil
     const q = await addQuestion(db, world, {
       text: 'Stays put',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     for (const patch of [
-      { clientId: world.globex.id },
+      { departmentId: world.globex.id },
       { status: 'APPROVED' },
       { authorId: world.users.admin.id },
     ]) {
@@ -287,7 +290,7 @@ describe('B4 mass assignment: unknown or privileged fields are rejected, not sil
       ).status,
     ).toBe(400);
     expect(
-      (await as(admin, 'post', '/api/admin/clients', { name: 'Zed', deletedAt: '2020-01-01' }))
+      (await as(admin, 'post', '/api/admin/departments', { name: 'Zed', deletedAt: '2020-01-01' }))
         .status,
     ).toBe(400);
     expect(
@@ -321,35 +324,35 @@ describe('B5 soft-deleted and archived things stay gone, for everyone including 
   });
 
   it('a deleted department cannot be granted, edited, or used for new questions', async () => {
-    await as(world.users.admin, 'delete', `/api/admin/clients/${world.acme.id}`).expect(204);
+    await as(world.users.admin, 'delete', `/api/admin/departments/${world.acme.id}`).expect(204);
     expect(
       (
-        await as(world.users.admin, 'put', `/api/admin/users/${world.users.plain.id}/clients`, {
-          clientIds: [world.acme.id],
+        await as(world.users.admin, 'put', `/api/admin/users/${world.users.plain.id}/departments`, {
+          departmentIds: [world.acme.id],
         })
       ).status,
     ).toBeGreaterThanOrEqual(400);
     expect(
       (
-        await as(world.users.admin, 'patch', `/api/admin/clients/${world.acme.id}`, {
+        await as(world.users.admin, 'patch', `/api/admin/departments/${world.acme.id}`, {
           name: 'Zombie',
         })
       ).status,
     ).toBe(404);
     expect(
-      (await as(world.users.admin, 'get', `/api/admin/clients/${world.acme.id}/technologies`))
+      (await as(world.users.admin, 'get', `/api/admin/departments/${world.acme.id}/technologies`))
         .status,
     ).toBe(404);
     expect(
       (
         await as(world.users.admin, 'post', '/api/questions', {
           text: 'Into a deleted dept',
-          clientId: world.acme.id,
+          departmentId: world.acme.id,
         })
       ).status,
     ).toBe(404);
     // the department's own users no longer see it
-    expect((await as(world.users.authorAcme, 'get', '/api/clients')).body.items).toEqual([]);
+    expect((await as(world.users.authorAcme, 'get', '/api/departments')).body.items).toEqual([]);
   });
 
   it("a deleted user's existing session stops working and the account cannot be edited", async () => {
@@ -371,7 +374,7 @@ describe('B5 soft-deleted and archived things stay gone, for everyone including 
     });
     const res = await as(world.users.authorAcme, 'post', '/api/questions', {
       text: 'Uses an archived tag',
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       tags: ['technology:react'],
     });
     expect(res.status).toBe(400);
@@ -381,14 +384,14 @@ describe('B5 soft-deleted and archived things stay gone, for everyone including 
   it("a technology outside the question's department cannot be attached, on create or on edit", async () => {
     const create = await as(world.users.authorGlobex, 'post', '/api/questions', {
       text: 'Node in Globex',
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
       tags: ['technology:nodejs'],
     });
     expect(create.body.error?.code).toBe('TAG_NOT_IN_DEPARTMENT');
     const q = await addQuestion(db, world, {
       text: 'Globex question',
       authorId: world.users.authorGlobex.id,
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
       tags: ['technology:react'],
     });
     const edit = await as(world.users.authorGlobex, 'patch', `/api/questions/${q.id}`, {
@@ -408,7 +411,8 @@ describe('B6 restore routes cannot be abused', () => {
       (await as(world.users.admin, 'post', `/api/admin/questions/${q.id}/restore`)).status,
     ).toBe(404);
     expect(
-      (await as(world.users.admin, 'post', `/api/admin/clients/${world.acme.id}/restore`)).status,
+      (await as(world.users.admin, 'post', `/api/admin/departments/${world.acme.id}/restore`))
+        .status,
     ).toBe(404);
     await as(world.users.admin, 'delete', `/api/questions/${q.id}`).expect(204);
     expect(
@@ -420,13 +424,15 @@ describe('B6 restore routes cannot be abused', () => {
   });
 
   it("restoring a department does not widen anyone's access beyond the grants they already had", async () => {
-    await as(world.users.admin, 'delete', `/api/admin/clients/${world.acme.id}`).expect(204);
-    await as(world.users.admin, 'post', `/api/admin/clients/${world.acme.id}/restore`).expect(200);
+    await as(world.users.admin, 'delete', `/api/admin/departments/${world.acme.id}`).expect(204);
+    await as(world.users.admin, 'post', `/api/admin/departments/${world.acme.id}/restore`).expect(
+      200,
+    );
     expect(
-      (await as(world.users.authorGlobex, 'get', '/api/clients')).body.items.map(
+      (await as(world.users.authorGlobex, 'get', '/api/departments')).body.items.map(
         (c: { name: string }) => c.name,
       ),
     ).toEqual(['Globex']);
-    expect((await as(world.users.plain, 'get', '/api/clients')).body.items).toEqual([]);
+    expect((await as(world.users.plain, 'get', '/api/departments')).body.items).toEqual([]);
   });
 });

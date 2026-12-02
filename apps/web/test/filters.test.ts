@@ -14,13 +14,13 @@ describe('filters <-> URL', () => {
   it('parses a full URL', () => {
     const f = parseFilters(
       new URLSearchParams(
-        'q=hooks&tags=technology:react,seniority:senior&clientId=c1&cursor=abc_-123',
+        'q=hooks&tags=technology:react,seniority:senior&departmentId=c1&cursor=abc_-123',
       ),
     );
     expect(f).toEqual({
       q: 'hooks',
       tags: ['seniority:senior', 'technology:react'],
-      clientId: 'c1',
+      departmentId: 'c1',
       status: '',
       mine: false,
       cursor: 'abc_-123',
@@ -51,7 +51,7 @@ describe('filters <-> URL', () => {
     const f = {
       q: 'a b',
       tags: ['type:coding', 'technology:go'],
-      clientId: 'c1',
+      departmentId: 'c1',
       status: 'APPROVED' as const,
       mine: true,
       cursor: 'eyJ4IjoxfQ',
@@ -95,12 +95,30 @@ describe('filters <-> URL', () => {
         ...EMPTY_FILTERS,
         q: 'x',
         tags: ['a:b', 'c:d'],
-        clientId: 'c1',
+        departmentId: 'c1',
         status: 'PENDING',
       }),
     ).toBe(4);
     expect(hasAnyFilter({ ...EMPTY_FILTERS, q: 'x' })).toBe(true);
     expect(hasAnyFilter(EMPTY_FILTERS)).toBe(false);
+  });
+});
+
+describe('links made before the client -> department rename (T-32)', () => {
+  it('still filters by department when the address says ?clientId=, and rewrites it as departmentId', () => {
+    const f = parseFilters(new URLSearchParams('clientId=c1&tags=technology:react'));
+    expect(f.departmentId).toBe('c1');
+    // The list sends the new name to the API and writes the new name to the address bar.
+    expect(toApiQuery(f)).toContain('departmentId=c1');
+    expect(toApiQuery(f)).not.toContain('clientId');
+    expect(toSearchParams(f).get('departmentId')).toBe('c1');
+    expect(toSearchParams(f).has('clientId')).toBe(false);
+  });
+
+  it('prefers the new name when a link has both', () => {
+    expect(parseFilters(new URLSearchParams('departmentId=new&clientId=old')).departmentId).toBe(
+      'new',
+    );
   });
 });
 

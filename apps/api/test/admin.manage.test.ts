@@ -44,16 +44,16 @@ describe('admin gate on the new routes', () => {
     ['post', '/users', newUser],
     ['delete', `/users/${UUID}`, {}],
     ['post', `/users/${UUID}/restore`, {}],
-    ['patch', `/clients/${UUID}`, { name: 'x' }],
-    ['delete', `/clients/${UUID}`, {}],
-    ['get', `/clients/${UUID}/impact`, {}],
-    ['post', `/clients/${UUID}/restore`, {}],
+    ['patch', `/departments/${UUID}`, { name: 'x' }],
+    ['delete', `/departments/${UUID}`, {}],
+    ['get', `/departments/${UUID}/impact`, {}],
+    ['post', `/departments/${UUID}/restore`, {}],
     ['get', '/deleted-questions', {}],
     ['post', `/questions/${UUID}/restore`, {}],
-    ['get', `/clients/${UUID}/technologies`, {}],
-    ['post', `/clients/${UUID}/technologies`, { label: 'x' }],
-    ['delete', `/clients/${UUID}/technologies/${UUID}`, {}],
-    ['post', `/clients/${UUID}/technologies/${UUID}/restore`, {}],
+    ['get', `/departments/${UUID}/technologies`, {}],
+    ['post', `/departments/${UUID}/technologies`, { label: 'x' }],
+    ['delete', `/departments/${UUID}/technologies/${UUID}`, {}],
+    ['post', `/departments/${UUID}/technologies/${UUID}/restore`, {}],
     ['patch', `/technologies/${UUID}`, { label: 'x' }],
     ['get', '/technologies/other', {}],
     ['post', `/technologies/${UUID}/archive`, {}],
@@ -68,13 +68,13 @@ describe('admin gate on the new routes', () => {
 
 describe('add a user', () => {
   it('creates the account (email normalised), who can then sign in with that password', async () => {
-    const res = await adminCall('post', '/users', { ...newUser, clientIds: [world.acme.id] });
+    const res = await adminCall('post', '/users', { ...newUser, departmentIds: [world.acme.id] });
     expect(res.status).toBe(201);
     expect(res.body.user).toMatchObject({
       email: 'new.person@test.dev',
       role: 'REVIEWER',
       active: true,
-      clients: [{ name: 'Acme' }],
+      departments: [{ name: 'Acme' }],
     });
     expect(JSON.stringify(res.body)).not.toMatch(/password|hash|argon2/i);
 
@@ -101,7 +101,7 @@ describe('add a user', () => {
     ['blank name', { name: '  ' }],
     ['unknown role', { role: 'ROOT' }],
     ['unknown field', { active: false }],
-    ['unknown department', { clientIds: [UUID] }],
+    ['unknown department', { departmentIds: [UUID] }],
   ])('SEC-01: %s is a 400 and nothing is created', async (_n, over) => {
     const before = await db.appUser.count();
     expect((await adminCall('post', '/users', { ...newUser, ...over })).status).toBe(400);
@@ -180,8 +180,8 @@ describe('edit a user', () => {
       (await adminCall('patch', `/users/${id}`, { name: 'Renamed reviewer' })).body.user.name,
     ).toBe('Renamed reviewer');
     expect(
-      (await adminCall('put', `/users/${id}/clients`, { clientIds: [world.globex.id] })).body.user
-        .clients,
+      (await adminCall('put', `/users/${id}/departments`, { departmentIds: [world.globex.id] }))
+        .body.user.departments,
     ).toHaveLength(1);
     expect((await adminCall('patch', `/users/${r.id}`, { role: 'AUTHOR' })).body.user.role).toBe(
       'AUTHOR',
@@ -212,7 +212,9 @@ describe('delete a user (soft)', () => {
     await adminCall('delete', `/users/${u.id}`);
     expect((await adminCall('delete', `/users/${u.id}`)).status).toBe(404);
     expect((await adminCall('patch', `/users/${u.id}`, { active: true })).status).toBe(404);
-    expect((await adminCall('put', `/users/${u.id}/clients`, { clientIds: [] })).status).toBe(404);
+    expect(
+      (await adminCall('put', `/users/${u.id}/departments`, { departmentIds: [] })).status,
+    ).toBe(404);
     expect(
       (await adminCall('post', '/users', { ...newUser, email: 'authora@test.dev' })).status,
     ).toBe(409);
@@ -281,42 +283,47 @@ describe('restore a deleted user', () => {
     const u = world.users.authorAcme;
     await adminCall('delete', `/users/${u.id}`).expect(204);
     const res = await adminCall('post', `/users/${u.id}/restore`);
-    expect(res.body.user.clients.map((c: { name: string }) => c.name)).toEqual(['Acme']);
+    expect(res.body.user.departments.map((c: { name: string }) => c.name)).toEqual(['Acme']);
   });
 });
 
 describe('departments: description, edit, delete (soft)', () => {
   it('adds with a description, edits both fields, blank clears the description', async () => {
-    const created = await adminCall('post', '/clients', {
+    const created = await adminCall('post', '/departments', {
       name: 'MERN',
       description: '  Full-stack JS  ',
     });
-    expect(created.body.client).toMatchObject({
+    expect(created.body.department).toMatchObject({
       name: 'MERN',
       description: 'Full-stack JS',
       userCount: 0,
     });
-    const id = created.body.client.id;
+    const id = created.body.department.id;
 
-    const edited = await adminCall('patch', `/clients/${id}`, {
+    const edited = await adminCall('patch', `/departments/${id}`, {
       name: 'MERN Stack',
       description: 'React + Node',
     });
-    expect(edited.body.client).toMatchObject({ name: 'MERN Stack', description: 'React + Node' });
-    const cleared = await adminCall('patch', `/clients/${id}`, { description: '   ' });
-    expect(cleared.body.client.description).toBeNull();
-    expect((await adminCall('patch', `/clients/${id}`, { description: null })).status).toBe(200);
+    expect(edited.body.department).toMatchObject({
+      name: 'MERN Stack',
+      description: 'React + Node',
+    });
+    const cleared = await adminCall('patch', `/departments/${id}`, { description: '   ' });
+    expect(cleared.body.department.description).toBeNull();
+    expect((await adminCall('patch', `/departments/${id}`, { description: null })).status).toBe(
+      200,
+    );
     expect(await db.auditEvent.count({ where: { type: 'CLIENT_UPDATED' } })).toBe(2); // the null edit changed nothing
   });
 
   it('rejects a name that is taken (409), empty edits and unknown ids', async () => {
-    expect((await adminCall('patch', `/clients/${world.acme.id}`, { name: 'Globex' })).status).toBe(
-      409,
-    );
-    expect((await adminCall('patch', `/clients/${world.acme.id}`, {})).status).toBe(400);
-    expect((await adminCall('patch', `/clients/${UUID}`, { name: 'x' })).status).toBe(404);
     expect(
-      (await adminCall('post', '/clients', { name: 'X', description: 'y'.repeat(501) })).status,
+      (await adminCall('patch', `/departments/${world.acme.id}`, { name: 'Globex' })).status,
+    ).toBe(409);
+    expect((await adminCall('patch', `/departments/${world.acme.id}`, {})).status).toBe(400);
+    expect((await adminCall('patch', `/departments/${UUID}`, { name: 'x' })).status).toBe(404);
+    expect(
+      (await adminCall('post', '/departments', { name: 'X', description: 'y'.repeat(501) })).status,
     ).toBe(400);
   });
 
@@ -324,9 +331,9 @@ describe('departments: description, edit, delete (soft)', () => {
     const q = await addQuestion(db, world, {
       text: 'zzacmeonly secret',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
-    const res = await adminCall('delete', `/clients/${world.acme.id}`);
+    const res = await adminCall('delete', `/departments/${world.acme.id}`);
     expect(res.status).toBe(204);
 
     for (const u of [admin(), world.users.authorAcme, world.users.reviewer]) {
@@ -334,32 +341,34 @@ describe('departments: description, edit, delete (soft)', () => {
       expect((await call(u, 'get', '/api/questions?q=zzacmeonly')).body.page.total).toBe(0);
     }
     const names = (r: request.Response) => r.body.items.map((c: { name: string }) => c.name);
-    expect(names(await adminCall('get', '/clients'))).toEqual(['Globex']);
-    expect(names(await call(world.users.authorAcme, 'get', '/api/clients'))).toEqual([]);
+    expect(names(await adminCall('get', '/departments'))).toEqual(['Globex']);
+    expect(names(await call(world.users.authorAcme, 'get', '/api/departments'))).toEqual([]);
     // no new questions into it, and it cannot be granted any more
     const post = await call(admin(), 'post', '/api/questions', {
       text: 'Into a deleted department',
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     expect(post.status).toBe(404);
-    const grant = await adminCall('put', `/users/${world.users.plain.id}/clients`, {
-      clientIds: [world.acme.id],
+    const grant = await adminCall('put', `/users/${world.users.plain.id}/departments`, {
+      departmentIds: [world.acme.id],
     });
     expect(grant.status).toBe(400);
     // the user list no longer shows it either
     const users = await adminCall('get', '/users');
-    const deptNames = users.body.items.flatMap((x: { clients: { name: string }[] }) =>
-      x.clients.map((c) => c.name),
+    const deptNames = users.body.items.flatMap((x: { departments: { name: string }[] }) =>
+      x.departments.map((c) => c.name),
     );
     expect(deptNames).not.toContain('Acme');
     expect(await db.auditEvent.count({ where: { type: 'CLIENT_DELETED' } })).toBe(1);
   });
 
   it('a deleted department is 404 to edit or delete again, and its name stays reserved', async () => {
-    await adminCall('delete', `/clients/${world.acme.id}`);
-    expect((await adminCall('delete', `/clients/${world.acme.id}`)).status).toBe(404);
-    expect((await adminCall('patch', `/clients/${world.acme.id}`, { name: 'Z' })).status).toBe(404);
-    expect((await adminCall('post', '/clients', { name: 'Acme' })).status).toBe(409);
+    await adminCall('delete', `/departments/${world.acme.id}`);
+    expect((await adminCall('delete', `/departments/${world.acme.id}`)).status).toBe(404);
+    expect((await adminCall('patch', `/departments/${world.acme.id}`, { name: 'Z' })).status).toBe(
+      404,
+    );
+    expect((await adminCall('post', '/departments', { name: 'Acme' })).status).toBe(409);
   });
 });
 
@@ -406,7 +415,7 @@ describe('admin manages questions', () => {
     const acmeQ = await addQuestion(db, world, {
       text: 'Acme Kafka thing',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     // not admin: can see it -> 403; cannot see it -> the same 404 as a random id
     expect((await call(world.users.authorA, 'delete', `/api/questions/${q.id}`)).status).toBe(403);
@@ -454,22 +463,22 @@ describe('restore: departments, questions and technologies', () => {
     const q = await addQuestion(db, world, {
       text: 'Acme only question',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       status: 'PENDING',
     });
-    const impact = await adminCall('get', `/clients/${world.acme.id}/impact`);
+    const impact = await adminCall('get', `/departments/${world.acme.id}/impact`);
     expect(impact.body).toMatchObject({ questions: 1, pending: 1 });
 
-    await adminCall('delete', `/clients/${world.acme.id}`);
-    expect(ids(await adminCall('get', '/clients'))).not.toContain(world.acme.id);
-    expect(ids(await adminCall('get', '/clients?deleted=true'))).toEqual([world.acme.id]);
+    await adminCall('delete', `/departments/${world.acme.id}`);
+    expect(ids(await adminCall('get', '/departments'))).not.toContain(world.acme.id);
+    expect(ids(await adminCall('get', '/departments?deleted=true'))).toEqual([world.acme.id]);
     expect((await call(admin(), 'get', `/api/questions/${q.id}`)).status).toBe(404);
 
-    expect((await adminCall('post', `/clients/${world.acme.id}/restore`)).status).toBe(200);
+    expect((await adminCall('post', `/departments/${world.acme.id}/restore`)).status).toBe(200);
     const back = await call(admin(), 'get', `/api/questions/${q.id}`);
     expect(back.status).toBe(200);
     expect(back.body.question.status).toBe('PENDING');
-    expect((await adminCall('post', `/clients/${world.acme.id}/restore`)).status).toBe(404);
+    expect((await adminCall('post', `/departments/${world.acme.id}/restore`)).status).toBe(404);
     expect(await db.auditEvent.count({ where: { type: 'CLIENT_RESTORED' } })).toBe(1);
   });
 
@@ -477,7 +486,7 @@ describe('restore: departments, questions and technologies', () => {
     const q = await addQuestion(db, world, {
       text: 'Gone then back',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     await call(admin(), 'delete', `/api/questions/${q.id}`);
     const listed = await adminCall('get', '/deleted-questions');
@@ -485,7 +494,7 @@ describe('restore: departments, questions and technologies', () => {
       { id: q.id, department: { name: 'Acme' }, departmentDeleted: false },
     ]);
 
-    await adminCall('delete', `/clients/${world.acme.id}`);
+    await adminCall('delete', `/departments/${world.acme.id}`);
     expect((await adminCall('get', '/deleted-questions')).body.items[0].departmentDeleted).toBe(
       true,
     );
@@ -493,7 +502,7 @@ describe('restore: departments, questions and technologies', () => {
     expect(blocked.status).toBe(409);
     expect(blocked.body.error.code).toBe('DEPARTMENT_DELETED');
 
-    await adminCall('post', `/clients/${world.acme.id}/restore`);
+    await adminCall('post', `/departments/${world.acme.id}/restore`);
     expect((await adminCall('post', `/questions/${q.id}/restore`)).status).toBe(204);
     expect((await call(admin(), 'get', `/api/questions/${q.id}`)).status).toBe(200);
     expect((await adminCall('post', `/questions/${q.id}/restore`)).status).toBe(404);
@@ -507,8 +516,8 @@ describe('department technologies', () => {
   // World: Acme offers react + nodejs, Globex offers react. So react is shared; nodejs is exclusive to Acme.
   const react = () => world.tags.get('technology:react')!;
   const nodejs = () => world.tags.get('technology:nodejs')!;
-  const list = async (clientId: string) =>
-    (await adminCall('get', `/clients/${clientId}/technologies`)).body;
+  const list = async (departmentId: string) =>
+    (await adminCall('get', `/departments/${departmentId}/technologies`)).body;
   const labels = (rows: { label: string }[]) => rows.map((r) => r.label).sort();
   const techs = async (u: { id: string }, query = '') =>
     (await call(u, 'get', `/api/tags${query}`)).body.categories
@@ -523,25 +532,25 @@ describe('department technologies', () => {
     expect(acme.active.find((t: { label: string }) => t.label === 'nodejs').shared).toBe(false);
     expect(acme.available).toEqual([]);
     expect(labels((await list(world.globex.id)).available)).toEqual(['nodejs']);
-    expect((await adminCall('get', `/clients/${UUID}/technologies`)).status).toBe(404);
+    expect((await adminCall('get', `/departments/${UUID}/technologies`)).status).toBe(404);
   });
 
   it('removing a shared technology only unlinks it; an exclusive one is archived and restorable', async () => {
     await addQuestion(db, world, {
       text: 'Node question',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       tags: ['technology:nodejs'],
     });
     expect(
-      (await adminCall('delete', `/clients/${world.acme.id}/technologies/${react()}`)).status,
+      (await adminCall('delete', `/departments/${world.acme.id}/technologies/${react()}`)).status,
     ).toBe(204);
     expect(labels((await list(world.acme.id)).active)).toEqual(['nodejs']);
     expect(labels((await list(world.globex.id)).active)).toEqual(['react']); // untouched
     expect(await techs(world.users.authorGlobex, '?for=filter')).toEqual(['react:false']);
 
     expect(
-      (await adminCall('delete', `/clients/${world.acme.id}/technologies/${nodejs()}`)).status,
+      (await adminCall('delete', `/departments/${world.acme.id}/technologies/${nodejs()}`)).status,
     ).toBe(204);
     const acme = await list(world.acme.id);
     expect(acme.active).toEqual([]);
@@ -551,18 +560,18 @@ describe('department technologies', () => {
     expect(await techs(world.users.authorAcme)).toContain('nodejs:true');
     const attach = await call(world.users.authorAcme, 'post', '/api/questions', {
       text: 'A brand new node question',
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       tags: ['technology:nodejs'],
     });
     expect(attach.body.error.code).toBe('TAG_ARCHIVED');
 
     expect(
-      (await adminCall('post', `/clients/${world.acme.id}/technologies/${nodejs()}/restore`))
+      (await adminCall('post', `/departments/${world.acme.id}/technologies/${nodejs()}/restore`))
         .status,
     ).toBe(204);
     expect(labels((await list(world.acme.id)).active)).toEqual(['nodejs']);
     expect(
-      (await adminCall('post', `/clients/${world.acme.id}/technologies/${nodejs()}/restore`))
+      (await adminCall('post', `/departments/${world.acme.id}/technologies/${nodejs()}/restore`))
         .status,
     ).toBe(404);
     expect(
@@ -574,7 +583,7 @@ describe('department technologies', () => {
 
   it('adding links an existing technology by a loose name, un-archives it, or creates a new one', async () => {
     const before = await db.tag.count();
-    const linked = await adminCall('post', `/clients/${world.globex.id}/technologies`, {
+    const linked = await adminCall('post', `/departments/${world.globex.id}/technologies`, {
       label: ' Node.JS ',
     });
     expect(linked.status).toBe(201);
@@ -582,7 +591,7 @@ describe('department technologies', () => {
     expect(await db.tag.count()).toBe(before);
     expect(labels((await list(world.globex.id)).active)).toEqual(['nodejs', 'react']);
 
-    const created = await adminCall('post', `/clients/${world.globex.id}/technologies`, {
+    const created = await adminCall('post', `/departments/${world.globex.id}/technologies`, {
       label: 'Celery Beat',
     });
     expect(created.body.technology.created).toBe(true);
@@ -592,24 +601,25 @@ describe('department technologies', () => {
     expect(labels((await list(world.acme.id)).available)).toEqual(['Celery Beat']);
 
     await db.tag.update({ where: { id: nodejs() }, data: { archivedAt: new Date() } });
-    await adminCall('post', `/clients/${world.acme.id}/technologies`, { label: 'nodejs' });
+    await adminCall('post', `/departments/${world.acme.id}/technologies`, { label: 'nodejs' });
     expect((await db.tag.findUniqueOrThrow({ where: { id: nodejs() } })).archivedAt).toBeNull();
 
     expect(
-      (await adminCall('post', `/clients/${world.globex.id}/technologies`, { label: '+++' }))
+      (await adminCall('post', `/departments/${world.globex.id}/technologies`, { label: '+++' }))
         .status,
     ).toBe(400);
     expect(
-      (await adminCall('post', `/clients/${world.globex.id}/technologies`, { label: '' })).status,
+      (await adminCall('post', `/departments/${world.globex.id}/technologies`, { label: '' }))
+        .status,
     ).toBe(400);
-    expect((await adminCall('post', `/clients/${UUID}/technologies`, { label: 'Go' })).status).toBe(
-      404,
-    );
+    expect(
+      (await adminCall('post', `/departments/${UUID}/technologies`, { label: 'Go' })).status,
+    ).toBe(404);
   });
 
   it('names that differ only by a symbol are different technologies (C, C++, C#), and Unicode names work', async () => {
     const add = async (label: string) =>
-      (await adminCall('post', `/clients/${world.globex.id}/technologies`, { label })).body
+      (await adminCall('post', `/departments/${world.globex.id}/technologies`, { label })).body
         .technology;
     const c = await add('C');
     const cpp = await add('C++');
@@ -637,7 +647,7 @@ describe('department technologies', () => {
     // and a question can actually use the new technologies
     const q = await call(world.users.authorGlobex, 'post', '/api/questions', {
       text: 'Pointers in C versus C++?',
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
       tags: ['technology:c', 'technology:c-plus-plus'],
     });
     expect(q.status).toBe(201);
@@ -645,10 +655,12 @@ describe('department technologies', () => {
 
   it('a spelled-out name resolves to the symbol one it slugs to, instead of colliding on the value', async () => {
     const cpp = (
-      await adminCall('post', `/clients/${world.globex.id}/technologies`, { label: 'C++' })
+      await adminCall('post', `/departments/${world.globex.id}/technologies`, { label: 'C++' })
     ).body.technology;
     for (const label of ['C-Plus-Plus', 'c plus plus']) {
-      const res = await adminCall('post', `/clients/${world.globex.id}/technologies`, { label });
+      const res = await adminCall('post', `/departments/${world.globex.id}/technologies`, {
+        label,
+      });
       expect(res.status).toBe(201);
       expect(res.body.technology).toMatchObject({ id: cpp.id, created: false });
     }
@@ -658,7 +670,7 @@ describe('department technologies', () => {
   it('a name with no letters or digits is refused', async () => {
     for (const label of ['+++', '###', '😀', ' - ']) {
       expect(
-        (await adminCall('post', `/clients/${world.globex.id}/technologies`, { label })).status,
+        (await adminCall('post', `/departments/${world.globex.id}/technologies`, { label })).status,
       ).toBe(400);
     }
   });
@@ -682,50 +694,50 @@ describe('department technologies', () => {
   });
 
   it('deleting a department archives only its exclusive technologies; restoring brings back only those', async () => {
-    const impact = await adminCall('get', `/clients/${world.acme.id}/impact`);
+    const impact = await adminCall('get', `/departments/${world.acme.id}/impact`);
     expect(impact.body.technologies).toBe(1); // nodejs; react is shared with Globex
 
-    await adminCall('delete', `/clients/${world.acme.id}`);
+    await adminCall('delete', `/departments/${world.acme.id}`);
     expect((await db.tag.findUniqueOrThrow({ where: { id: nodejs() } })).archivedAt).not.toBeNull();
     expect((await db.tag.findUniqueOrThrow({ where: { id: react() } })).archivedAt).toBeNull();
 
-    await adminCall('post', `/clients/${world.acme.id}/restore`);
+    await adminCall('post', `/departments/${world.acme.id}/restore`);
     expect((await db.tag.findUniqueOrThrow({ where: { id: nodejs() } })).archivedAt).toBeNull();
     expect(labels((await list(world.acme.id)).active)).toEqual(['nodejs', 'react']);
   });
 
   it('a technology shared by two departments comes back when either is restored, whichever deletion archived it', async () => {
     // react is linked to Acme and Globex. Delete Globex (react stays: Acme still uses it), then Acme (now nobody does).
-    await adminCall('delete', `/clients/${world.globex.id}`).expect(204);
+    await adminCall('delete', `/departments/${world.globex.id}`).expect(204);
     expect((await db.tag.findUniqueOrThrow({ where: { id: react() } })).archivedAt).toBeNull();
-    await adminCall('delete', `/clients/${world.acme.id}`).expect(204);
+    await adminCall('delete', `/departments/${world.acme.id}`).expect(204);
     const archived = await db.tag.findUniqueOrThrow({ where: { id: react() } });
     expect(archived.archivedAt).not.toBeNull();
     expect(archived.archivedByDepartmentId).toBe(world.acme.id);
 
     // Globex was deleted first, but it is Globex that comes back first: react is used again, so it is active
-    await adminCall('post', `/clients/${world.globex.id}/restore`).expect(200);
+    await adminCall('post', `/departments/${world.globex.id}/restore`).expect(200);
     const back = await db.tag.findUniqueOrThrow({ where: { id: react() } });
     expect(back.archivedAt).toBeNull();
     expect(back.archivedByDepartmentId).toBeNull();
     // restoring the other one later changes nothing
-    await adminCall('post', `/clients/${world.acme.id}/restore`).expect(200);
+    await adminCall('post', `/departments/${world.acme.id}/restore`).expect(200);
     expect((await db.tag.findUniqueOrThrow({ where: { id: react() } })).archivedAt).toBeNull();
   });
 
   it('only technologies archived BY the deletion come back: a hand-archived one with the same timestamp does not', async () => {
-    await adminCall('delete', `/clients/${world.acme.id}/technologies/${nodejs()}`).expect(204); // archived by hand
+    await adminCall('delete', `/departments/${world.acme.id}/technologies/${nodejs()}`).expect(204); // archived by hand
     const deletedAt = new Date();
     await db.department.update({ where: { id: world.acme.id }, data: { deletedAt } });
     await db.tag.update({ where: { id: nodejs() }, data: { archivedAt: deletedAt } }); // same instant, on purpose
-    await adminCall('post', `/clients/${world.acme.id}/restore`).expect(200);
+    await adminCall('post', `/departments/${world.acme.id}/restore`).expect(200);
     expect((await db.tag.findUniqueOrThrow({ where: { id: nodejs() } })).archivedAt).not.toBeNull();
   });
 
   it('a technology archived earlier by hand is not revived when the department is restored', async () => {
-    await adminCall('delete', `/clients/${world.acme.id}/technologies/${nodejs()}`);
-    await adminCall('delete', `/clients/${world.acme.id}`);
-    await adminCall('post', `/clients/${world.acme.id}/restore`);
+    await adminCall('delete', `/departments/${world.acme.id}/technologies/${nodejs()}`);
+    await adminCall('delete', `/departments/${world.acme.id}`);
+    await adminCall('post', `/departments/${world.acme.id}/restore`);
     expect(labels((await list(world.acme.id)).archived)).toEqual(['nodejs']);
   });
 
@@ -733,7 +745,7 @@ describe('department technologies', () => {
     const post = (u: { id: string }, body: object) => call(u, 'post', '/api/questions', body);
     const outside = await post(world.users.authorGlobex, {
       text: 'Node for Globex',
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
       tags: ['technology:nodejs'],
     });
     expect(outside.status).toBe(400);
@@ -741,7 +753,7 @@ describe('department technologies', () => {
 
     const inside = await post(world.users.authorAcme, {
       text: 'Node for Acme',
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       tags: ['technology:nodejs', 'seniority:mid'],
     });
     expect(inside.status).toBe(201);
@@ -766,8 +778,8 @@ describe('department technologies', () => {
     expect(edit.status).toBe(200);
   });
 
-  it('GET /clients tells each user the technologies of their departments', async () => {
-    const mine = await call(world.users.authorAcme, 'get', '/api/clients');
+  it('GET /departments tells each user the technologies of their departments', async () => {
+    const mine = await call(world.users.authorAcme, 'get', '/api/departments');
     expect(mine.body.items).toMatchObject([{ name: 'Acme', technologies: ['nodejs', 'react'] }]);
   });
 
@@ -810,7 +822,7 @@ describe('department technologies', () => {
     expect((await adminCall('post', `/technologies/${loose.id}/restore`)).status).toBe(204);
 
     // adding it to a department moves it out of "Other"
-    await adminCall('post', `/clients/${world.globex.id}/technologies`, { label: 'Go' });
+    await adminCall('post', `/departments/${world.globex.id}/technologies`, { label: 'Go' });
     expect((await adminCall('get', '/technologies/other')).body.active).toEqual([]);
     expect(await flagged(world.users.authorGlobex)).toEqual([]);
     // and it can no longer be archived from the Other endpoints

@@ -22,7 +22,7 @@ import {
   toggleTag,
   type Filters,
 } from './filters';
-import { useClients, useQuestionSearch, useTags } from './hooks';
+import { useMyDepartments, useQuestionSearch, useTags } from './hooks';
 
 /**
  * What the browser remembers about how we got to this page (React Router `location.state`, which survives a reload):
@@ -73,7 +73,7 @@ export function QuestionListPage() {
   const search = useQuestionSearch(filters);
   const tags = useTags(); // full taxonomy, so chips from a pasted URL still get labels
   const filterTags = useTags(true); // what the filter bar offers
-  const clients = useClients();
+  const departments = useMyDepartments();
   const tagLabel = useMemo(() => labelLookup(tags.data), [tags.data]);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -109,7 +109,7 @@ export function QuestionListPage() {
   const filterBar = (
     <FilterBar
       categories={filterTags.data}
-      clients={clients.data}
+      departments={departments.data}
       tagsError={filterTags.isError}
       onRetryTags={() => void filterTags.refetch()}
       showStatus={me?.role !== 'USER'}
@@ -129,12 +129,12 @@ export function QuestionListPage() {
         remove: () => setFilters(toggleTag(filters, t)),
       };
     }),
-    ...(filters.clientId
+    ...(filters.departmentId
       ? [
           {
-            key: 'client',
-            label: `${clients.data?.find((c) => c.id === filters.clientId)?.name ?? 'Department'} only`,
-            remove: () => setFilters({ ...filters, clientId: '', cursor: '' }),
+            key: 'department',
+            label: `${departments.data?.find((c) => c.id === filters.departmentId)?.name ?? 'Department'} only`,
+            remove: () => setFilters({ ...filters, departmentId: '', cursor: '' }),
           },
         ]
       : []),

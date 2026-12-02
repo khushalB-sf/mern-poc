@@ -15,11 +15,11 @@ const tags = {
     },
   ],
 };
-const clients = { items: [{ id: 'c1', name: 'Python', technologies: ['django', 'react'] }] };
+const departments = { items: [{ id: 'c1', name: 'Python', technologies: ['django', 'react'] }] };
 const handlers = {
   ...baseHandlers,
   'GET /api/tags': { body: tags },
-  'GET /api/clients': { body: clients },
+  'GET /api/departments': { body: departments },
 };
 const reject = (code: string, message: string) => ({
   status: 400,
@@ -41,7 +41,10 @@ describe('the question form copes when technologies changed under it', () => {
       renderApp('/questions/new');
       await userEvent.type(await screen.findByLabelText('Question'), 'What is a closure?');
       await userEvent.click(screen.getByRole('checkbox', { name: 'React' }));
-      const before = { tags: gets(calls, '/api/tags'), clients: gets(calls, '/api/clients') };
+      const before = {
+        tags: gets(calls, '/api/tags'),
+        departments: gets(calls, '/api/departments'),
+      };
       await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
 
       const alert = await screen.findByRole('alert');
@@ -50,7 +53,7 @@ describe('the question form copes when technologies changed under it', () => {
       expect(alert).not.toHaveTextContent('technology:react'); // no raw tag ids
       await waitFor(() => {
         expect(gets(calls, '/api/tags')).toBeGreaterThan(before.tags);
-        expect(gets(calls, '/api/clients')).toBeGreaterThan(before.clients);
+        expect(gets(calls, '/api/departments')).toBeGreaterThan(before.departments);
       });
     },
   );
@@ -78,7 +81,7 @@ describe('the question form copes when technologies changed under it', () => {
     const calls = mockApi(handlers);
     renderApp('/questions/new');
     await screen.findByRole('checkbox', { name: 'React' });
-    const before = { tags: gets(calls, '/api/tags'), clients: gets(calls, '/api/clients') };
+    const before = { tags: gets(calls, '/api/tags'), departments: gets(calls, '/api/departments') };
 
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 3 * 60_000);
@@ -86,7 +89,7 @@ describe('the question form copes when technologies changed under it', () => {
 
     await waitFor(() => {
       expect(gets(calls, '/api/tags')).toBeGreaterThan(before.tags);
-      expect(gets(calls, '/api/clients')).toBeGreaterThan(before.clients);
+      expect(gets(calls, '/api/departments')).toBeGreaterThan(before.departments);
     });
   });
 

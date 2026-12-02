@@ -120,7 +120,7 @@ describe('GET /admin/audit', () => {
       .set('Cookie', admin())
       .send({ email: 'n@test.dev', name: 'N', password: 'temp-pass-123', role: 'USER' });
     await request(app)
-      .post(`/api/admin/clients/${world.acme.id}/technologies`)
+      .post(`/api/admin/departments/${world.acme.id}/technologies`)
       .set('Cookie', admin())
       .send({ label: 'Rust' });
     const res = await get('/api/admin/audit');

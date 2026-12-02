@@ -30,7 +30,7 @@ const searchSchema = z
       .optional()
       .transform((v) => v || undefined),
     tags: tagListParam.optional(),
-    clientId: z.uuid().optional(),
+    departmentId: z.uuid().optional(),
     status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
     // Only your own questions. Anything but "true" is a 400, so the flag cannot be misread.
     mine: z
@@ -60,12 +60,12 @@ const tags = z.array(tagString).max(30);
 export const createSchema = z.strictObject({
   text,
   answerNotes: answerNotes.default(''),
-  clientId: z.uuid().optional(),
+  departmentId: z.uuid().optional(),
   tags: tags.default([]),
   confirmNotDuplicate: z.boolean().default(false),
 });
 
-// No clientId here on purpose: a question's client is fixed at creation (IMP-05).
+// No departmentId here on purpose: a question's department is fixed at creation (IMP-05).
 export const patchSchema = z
   .strictObject({
     text: text.optional(),

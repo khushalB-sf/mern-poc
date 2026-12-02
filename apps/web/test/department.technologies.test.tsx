@@ -17,10 +17,10 @@ const tech = (over: Record<string, unknown>) => ({
 const base = {
   ...baseHandlers,
   'GET /api/auth/me': { body: { user: adminUser } },
-  'GET /api/admin/clients': {
+  'GET /api/admin/departments': {
     body: { items: [{ id: 'c1', name: 'Python', description: null, userCount: 2 }] },
   },
-  'GET /api/admin/clients/c1/technologies': {
+  'GET /api/admin/departments/c1/technologies': {
     body: {
       active: [
         tech({ id: 't1', value: 'django', label: 'Django', questionCount: 4 }),
@@ -57,7 +57,7 @@ describe('department technologies (edit dialog)', () => {
   it('adds a technology by name and says whether it linked an existing one', async () => {
     const calls = mockApi({
       ...base,
-      'POST /api/admin/clients/c1/technologies': {
+      'POST /api/admin/departments/c1/technologies': {
         status: 201,
         body: { technology: { id: 't9', label: 'Node.js', created: false } },
       },
@@ -68,7 +68,7 @@ describe('department technologies (edit dialog)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added existing Node.js')).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({
-      path: '/api/admin/clients/c1/technologies',
+      path: '/api/admin/departments/c1/technologies',
       body: { label: 'node.js' },
     });
   });
@@ -76,8 +76,8 @@ describe('department technologies (edit dialog)', () => {
   it('removing a shared technology says it was only removed here; an exclusive one is archived', async () => {
     const calls = mockApi({
       ...base,
-      'DELETE /api/admin/clients/c1/technologies/t1': { status: 204 },
-      'DELETE /api/admin/clients/c1/technologies/t2': { status: 204 },
+      'DELETE /api/admin/departments/c1/technologies/t1': { status: 204 },
+      'DELETE /api/admin/departments/c1/technologies/t2': { status: 204 },
     });
     renderApp('/admin/departments');
     const dialog = await openEdit();
@@ -86,21 +86,21 @@ describe('department technologies (edit dialog)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Django' }));
     expect(await screen.findByText('Archived Django')).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
-      '/api/admin/clients/c1/technologies/t2',
-      '/api/admin/clients/c1/technologies/t1',
+      '/api/admin/departments/c1/technologies/t2',
+      '/api/admin/departments/c1/technologies/t1',
     ]);
   });
 
   it('restores an archived technology', async () => {
     const calls = mockApi({
       ...base,
-      'POST /api/admin/clients/c1/technologies/t3/restore': { status: 204 },
+      'POST /api/admin/departments/c1/technologies/t3/restore': { status: 204 },
     });
     renderApp('/admin/departments');
     const dialog = await openEdit();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Restore Celery' }));
     expect(await screen.findByText('Restored Celery')).toBeInTheDocument();
-    expect(calls.some((c) => c.path === '/api/admin/clients/c1/technologies/t3/restore')).toBe(
+    expect(calls.some((c) => c.path === '/api/admin/departments/c1/technologies/t3/restore')).toBe(
       true,
     );
   });
@@ -137,7 +137,7 @@ describe('department technologies (edit dialog)', () => {
   it('the delete dialog says how many technologies will be archived', async () => {
     mockApi({
       ...base,
-      'GET /api/admin/clients/c1/impact': {
+      'GET /api/admin/departments/c1/impact': {
         body: { questions: 3, pending: 0, users: 2, technologies: 2 },
       },
     });
@@ -163,7 +163,7 @@ describe('department technologies (edit dialog)', () => {
 });
 
 describe('question form follows the department', () => {
-  const clients = {
+  const departments = {
     items: [
       { id: 'c1', name: 'Python', technologies: ['django'] },
       { id: 'c2', name: 'MERN', technologies: ['react', 'nodejs'] },
@@ -184,7 +184,7 @@ describe('question form follows the department', () => {
   };
   const handlers = {
     ...baseHandlers,
-    'GET /api/clients': { body: clients },
+    'GET /api/departments': { body: departments },
     'GET /api/tags': { body: tags },
   };
 

@@ -59,11 +59,10 @@ export const PATH_STAGES: PathStage[] = [
         where: (
           <>
             11 tables in <Code>prisma/schema.prisma</Code>: users, departments (
-            <Code>department</Code>, called <Code>client</Code> in the API), grants, questions,
-            tags, the two many-to-many links, audit events, refresh tokens and notifications.
-            Composite primary keys (a key made of two columns) make the grant check a key lookup. A
-            GIN full-text index and a trigram index (lookup structures that make text search fast)
-            are created in SQL migrations.
+            <Code>department</Code>), grants, questions, tags, the two many-to-many links, audit
+            events, refresh tokens and notifications. Composite primary keys (a key made of two
+            columns) make the grant check a key lookup. A GIN full-text index and a trigram index
+            (lookup structures that make text search fast) are created in SQL migrations.
           </>
         ),
       },
@@ -346,7 +345,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     feature: 'Departments',
     who: 'Admin',
-    api: '/admin/clients…',
+    api: '/admin/departments…',
     rules:
       'Unique name. The impact is shown before a delete. A delete archives the technologies only this department used. A restore brings back exactly those.',
     tables: 'department, tag, department_tag, audit_event',
@@ -355,7 +354,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     feature: 'Technologies per department, and “Other”',
     who: 'Admin',
-    api: '/admin/clients/:id/technologies…, /admin/technologies…',
+    api: '/admin/departments/:id/technologies…, /admin/technologies…',
     rules:
       'Names are matched by a normalised key (a cleaned-up form of the name). A URL-safe slug is stored. Removing a technology unlinks it if it is shared, and archives it if only one department uses it.',
     tables: 'tag, department_tag, audit_event',
@@ -391,7 +390,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     feature: 'Reference data for filters and forms',
     who: 'Everyone',
-    api: 'GET /tags, GET /clients',
+    api: 'GET /tags, GET /departments',
     rules: 'Only the departments you hold. Technologies are limited to those departments.',
     tables: 'tag, department, department_grant, department_tag (read)',
     proof: 'visibility.test, security.access.test',

@@ -62,7 +62,7 @@ describe('how it works page', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Grants' }));
     const grants = await screen.findByRole('table', {
-      name: /Demo accounts, their role and client grants/,
+      name: /Demo accounts, their role and department grants/,
     });
     expect(screen.queryByRole('table', { name: 'What each role can do' })).not.toBeInTheDocument();
     expect(router.state.location.hash).toBe('#grants');

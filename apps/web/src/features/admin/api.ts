@@ -28,9 +28,9 @@ export interface UserFilters {
   /** '' = any status */
   active: 'true' | 'false' | '';
   /** A department id, '' = any */
-  clientId: string;
+  departmentId: string;
 }
-export const NO_USER_FILTERS: UserFilters = { q: '', role: '', active: '', clientId: '' };
+export const NO_USER_FILTERS: UserFilters = { q: '', role: '', active: '', departmentId: '' };
 
 export const listAdminUsers = (f: UserFilters, cursor: string | undefined, signal?: AbortSignal) =>
   apiFetch<Page<AdminUser>>(`/admin/users${listQuery({ ...f, cursor })}`, { signal });
@@ -40,7 +40,7 @@ export interface NewUser {
   email: string;
   password: string;
   role: Role;
-  clientIds: string[];
+  departmentIds: string[];
 }
 
 /** Only the fields that changed are sent. */
@@ -63,14 +63,14 @@ export const updateUser = (id: string, body: UserPatch) =>
 export const deleteUser = (id: string) =>
   apiFetch<void>(`/admin/users/${id}`, { method: 'DELETE' });
 
-export const setUserClients = (id: string, clientIds: string[]) =>
-  apiFetch<{ user: AdminUser }>(`/admin/users/${id}/clients`, {
+export const setUserDepartments = (id: string, departmentIds: string[]) =>
+  apiFetch<{ user: AdminUser }>(`/admin/users/${id}/departments`, {
     method: 'PUT',
-    body: { clientIds },
+    body: { departmentIds },
   }).then((r) => r.user);
 
 export const listAdminDepartments = (signal?: AbortSignal) =>
-  apiFetch<{ items: Department[] }>('/admin/clients', { signal }).then((r) => r.items);
+  apiFetch<{ items: Department[] }>('/admin/departments', { signal }).then((r) => r.items);
 
 export interface DepartmentInput {
   name: string;
@@ -78,26 +78,28 @@ export interface DepartmentInput {
 }
 
 export const createDepartment = (body: DepartmentInput) =>
-  apiFetch<{ client: Department }>('/admin/clients', { method: 'POST', body }).then(
-    (r) => r.client,
+  apiFetch<{ department: Department }>('/admin/departments', { method: 'POST', body }).then(
+    (r) => r.department,
   );
 
 export const updateDepartment = (id: string, body: Partial<DepartmentInput>) =>
-  apiFetch<{ client: Department }>(`/admin/clients/${id}`, { method: 'PATCH', body }).then(
-    (r) => r.client,
+  apiFetch<{ department: Department }>(`/admin/departments/${id}`, { method: 'PATCH', body }).then(
+    (r) => r.department,
   );
 
 export const deleteDepartment = (id: string) =>
-  apiFetch<void>(`/admin/clients/${id}`, { method: 'DELETE' });
+  apiFetch<void>(`/admin/departments/${id}`, { method: 'DELETE' });
 
 export const listDeletedDepartments = (signal?: AbortSignal) =>
-  apiFetch<{ items: Department[] }>('/admin/clients?deleted=true', { signal }).then((r) => r.items);
+  apiFetch<{ items: Department[] }>('/admin/departments?deleted=true', { signal }).then(
+    (r) => r.items,
+  );
 
 export const getDepartmentImpact = (id: string, signal?: AbortSignal) =>
-  apiFetch<DepartmentImpact>(`/admin/clients/${id}/impact`, { signal });
+  apiFetch<DepartmentImpact>(`/admin/departments/${id}/impact`, { signal });
 
 export const restoreDepartment = (id: string) =>
-  apiFetch<{ client: Department }>(`/admin/clients/${id}/restore`, { method: 'POST' });
+  apiFetch<{ department: Department }>(`/admin/departments/${id}/restore`, { method: 'POST' });
 
 export const listDeletedQuestions = (cursor: string | undefined, signal?: AbortSignal) =>
   apiFetch<Page<DeletedQuestion>>(`/admin/deleted-questions${listQuery({ cursor })}`, { signal });
@@ -106,19 +108,19 @@ export const restoreQuestion = (id: string) =>
   apiFetch<void>(`/admin/questions/${id}/restore`, { method: 'POST' });
 
 export const listDepartmentTechnologies = (id: string, signal?: AbortSignal) =>
-  apiFetch<DepartmentTechnologies>(`/admin/clients/${id}/technologies`, { signal });
+  apiFetch<DepartmentTechnologies>(`/admin/departments/${id}/technologies`, { signal });
 
 export const addDepartmentTechnology = ({ id, label }: { id: string; label: string }) =>
   apiFetch<{ technology: { id: string; label: string; created: boolean } }>(
-    `/admin/clients/${id}/technologies`,
+    `/admin/departments/${id}/technologies`,
     { method: 'POST', body: { label } },
   ).then((r) => r.technology);
 
 export const removeDepartmentTechnology = ({ id, tagId }: { id: string; tagId: string }) =>
-  apiFetch<void>(`/admin/clients/${id}/technologies/${tagId}`, { method: 'DELETE' });
+  apiFetch<void>(`/admin/departments/${id}/technologies/${tagId}`, { method: 'DELETE' });
 
 export const restoreDepartmentTechnology = ({ id, tagId }: { id: string; tagId: string }) =>
-  apiFetch<void>(`/admin/clients/${id}/technologies/${tagId}/restore`, { method: 'POST' });
+  apiFetch<void>(`/admin/departments/${id}/technologies/${tagId}/restore`, { method: 'POST' });
 
 export const renameTechnology = ({ tagId, label }: { tagId: string; label: string }) =>
   apiFetch<void>(`/admin/technologies/${tagId}`, { method: 'PATCH', body: { label } });

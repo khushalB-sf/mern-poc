@@ -25,14 +25,19 @@ const userSelect = {
 
 type UserRow = Prisma.AppUserGetPayload<{ select: typeof userSelect }>;
 
-const toAdminUser = (u: UserRow) => ({
-  id: u.id,
-  email: u.email,
-  name: u.name,
-  role: u.role,
-  active: u.active,
-  clients: u.grants.map((g) => g.department).sort((a, b) => a.name.localeCompare(b.name)),
-});
+const toAdminUser = (u: UserRow) => {
+  const departments = u.grants
+    .map((g) => g.department)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    role: u.role,
+    active: u.active,
+    departments,
+  };
+};
 
 const emailTaken = () =>
   new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
@@ -56,7 +61,7 @@ export interface UserListQuery {
   role?: Role | undefined;
   active?: boolean | undefined;
   /** Only people granted this department. */
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   limit: number;
   cursor?: [string, string] | undefined;
 }
@@ -71,7 +76,7 @@ export async function listUsers(db: Db, f: UserListQuery = { limit: 50 }) {
       deletedAt: f.deleted ? { not: null } : null,
       ...(f.role && { role: f.role }),
       ...(f.active !== undefined && { active: f.active }),
-      ...(f.clientId && { grants: { some: { departmentId: f.clientId } } }),
+      ...(f.departmentId && { grants: { some: { departmentId: f.departmentId } } }),
       ...(f.q && {
         OR: [
           { name: { contains: escapeLike(f.q), mode: 'insensitive' as const } },
@@ -103,17 +108,17 @@ export interface NewUser {
   name: string;
   password: string;
   role: Role;
-  clientIds: string[];
+  departmentIds: string[];
 }
 
 export async function createUser(db: Db, log: Logger, actor: AuthUser, input: NewUser) {
-  const clientIds = [...new Set(input.clientIds)];
+  const departmentIds = [...new Set(input.departmentIds)];
   const passwordHash = await hashPassword(input.password); // before the transaction: it is slow by design
   try {
     return await db.$transaction(async (tx) => {
       if (
-        (await tx.department.count({ where: { id: { in: clientIds }, deletedAt: null } })) !==
-        clientIds.length
+        (await tx.department.count({ where: { id: { in: departmentIds }, deletedAt: null } })) !==
+        departmentIds.length
       ) {
         throw badRequest('Unknown department');
       }
@@ -123,14 +128,20 @@ export async function createUser(db: Db, log: Logger, actor: AuthUser, input: Ne
           name: input.name,
           role: input.role,
           passwordHash,
-          grants: { create: clientIds.map((departmentId) => ({ departmentId })) },
+          grants: { create: departmentIds.map((departmentId) => ({ departmentId })) },
         },
         select: { id: true },
       });
       await recordAudit(tx, log, {
         type: 'USER_CREATED',
         actorId: actor.id,
-        payload: { userId: created.id, email: input.email, role: input.role, clientIds },
+        // Audit keys keep the old spelling (T-32 decision 4): the log is append-only.
+        payload: {
+          userId: created.id,
+          email: input.email,
+          role: input.role,
+          clientIds: departmentIds,
+        },
       });
       return loadUser(tx, created.id);
     });
@@ -263,15 +274,15 @@ export async function deleteUser(db: Db, log: Logger, actor: AuthUser, id: strin
   });
 }
 
-/** Replaces the user's department (formerly `client`) grants with exactly `clientIds`. */
+/** Replaces the user's department (formerly `client`) grants with exactly `departmentIds`. */
 export async function setUserDepartments(
   db: Db,
   log: Logger,
   actor: AuthUser,
   id: string,
-  clientIds: string[],
+  departmentIds: string[],
 ) {
-  const wanted = [...new Set(clientIds)];
+  const wanted = [...new Set(departmentIds)];
   return db.$transaction(async (tx) => {
     const user = await tx.appUser.findFirst({
       where: { id, deletedAt: null },
