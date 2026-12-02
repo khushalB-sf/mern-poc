@@ -156,3 +156,14 @@ No schema change ships; ADR-005 got a dated addendum and `docs/verification.md` 
 5. **`:id` matched `summary`** (above).
 6. **A mutation that hangs is not a red test.** Writing the key's audit row through the connection pool *inside* the transaction (instead of the transaction's own connection) deadlocked: the second connection waited on the user-row lock the first one held, forever. The suite would have timed out rather than failed cleanly, so it counts as "caught" only in a loose sense. What does prove "the audit row is part of the change" is the fault-injection test: a trigger makes the audit insert fail, and afterwards there is no key row, then the same request succeeds once the fault is gone.
 7. **The in-app database diagram has its own test against `schema.prisma`**, and it went red when `api_key` was added. Adding a table means the diagram too; the test is why nobody has to remember.
+
+## Check yourself (answer these with no notes)
+
+1. Why is the permission table frozen *before* the rules were moved, and why must its expected values never come from the policy?
+2. A `USER` is the author of a pending question. What does `DELETE` return, and which of the three outcomes decides it? Why is the policy table's "allow" for that cell not a hole?
+3. Why does the policy get its facts (author, status) from inside the transaction after the row lock, instead of a middleware that loads the row first?
+4. The key allowlist said `GET /api/questions/:id` and a key could read `/api/questions/summary`. Express runs the right handler, so how did the key get through, and what is the general rule?
+5. Why is a SHA-256 enough to store an API key when a password needs Argon2?
+6. A key's owner is demoted, then deactivated, then re-activated. What can the key do at each point, and why does revoking the keys on deactivation matter if the live check already denies them?
+7. Row-level security gave the same answer as our rule for all 150 users. Give three reasons it still stays off.
+8. A mutation (a write placed before the visibility check, inside the transaction) was *not* caught. Was the test wrong or the mutation? What is the real protection?
