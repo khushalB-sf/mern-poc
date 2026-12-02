@@ -97,12 +97,12 @@ describe('the 201 tab', () => {
     expect(rowHeaders).toHaveLength(43);
 
     const row = within(panel)
-      .getByRole('rowheader', { name: '1.8 Transactions and concurrency' })
+      .getByRole('rowheader', { name: '1.3 HTTP as an author' })
       .closest('tr')!;
     expect(within(row).getByText(/Partly/)).toBeInTheDocument();
-    expect(within(row).getByText('apps/api/test/concurrency.test.ts')).toBeInTheDocument();
-    expect(within(row).getByText(/Missing: the isolation level/)).toBeInTheDocument();
-    expect(within(row).getByText('T-33')).toBeInTheDocument();
+    expect(within(row).getByText('apps/api/src/docs/openapi.ts')).toBeInTheDocument();
+    expect(within(row).getByText(/Missing: ETag/)).toBeInTheDocument();
+    expect(within(row).getByText('T-31')).toBeInTheDocument();
 
     const built = within(panel)
       .getByRole('rowheader', { name: '1.14 Testing on the server' })

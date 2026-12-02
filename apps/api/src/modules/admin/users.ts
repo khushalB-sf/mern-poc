@@ -245,6 +245,10 @@ export async function updateUser(
  */
 export async function restoreUser(db: Db, log: Logger, actor: AuthUser, id: string) {
   return db.$transaction(async (tx) => {
+    // Row lock first: two restores of one user are one restore and one 404, not two audit rows (T-33).
+    const deleted = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
+    if (deleted.length === 0) throw notFound('Deleted user not found');
     const current = await tx.appUser.findFirst({ where: { id, deletedAt: { not: null } } });
     if (!current) throw notFound('Deleted user not found');
     await tx.appUser.update({ where: { id }, data: { deletedAt: null, active: false } });
@@ -284,6 +288,11 @@ export async function setUserDepartments(
 ) {
   const wanted = [...new Set(departmentIds)];
   return db.$transaction(async (tx) => {
+    // Lock the user row first. Without it this runs alongside deleteUser (the foreign-key check on a new grant does not
+    // wait for a delete), and grants could be saved for a user who was deleted a moment earlier (T-33).
+    const live = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    if (live.length === 0) throw notFound('User not found');
     const user = await tx.appUser.findFirst({
       where: { id, deletedAt: null },
       select: {

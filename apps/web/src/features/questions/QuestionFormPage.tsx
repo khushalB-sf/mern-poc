@@ -41,8 +41,17 @@ function explain(e: unknown): { formError?: string; fields?: FieldErrors } {
   if (isTagConflict(e)) return { formError: TAG_CONFLICT_MESSAGE };
   if (e.code.startsWith('UNKNOWN_TAG'))
     return { formError: `${e.message}. Reload the page to get the latest tags.` };
-  if (e.status === 404)
-    return { fields: { departmentId: "That department isn't available to you." } };
+  if (e.status === 404) {
+    // Two different 404s: the department picked on a new question, or (on an edit) the question itself, which someone deleted
+    // while the form was open. The second used to be shown as an error on a department field the edit form does not have,
+    // so the person saw nothing at all (found with the two-tabs journeys, T-33).
+    return e.message.startsWith('Department')
+      ? { fields: { departmentId: "That department isn't available to you." } }
+      : {
+          formError:
+            'This question no longer exists: someone deleted it while you were editing. Your changes were not saved.',
+        };
+  }
   if (e.status === 403)
     return { formError: 'Your account has read-only access, so you cannot do this.' };
   if (e.status === 429) return { formError: 'Too many requests. Wait a moment, then try again.' };

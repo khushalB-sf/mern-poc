@@ -57,6 +57,15 @@ export const freeValue = (base: string, taken: Set<string>) => {
   return v;
 };
 
+/**
+ * Serialises name changes inside ONE list (a tag category). "Does this name exist?" followed by "use it" is a
+ * check-then-write: two admins doing it at once both pass the check and both write (T-33). Taking this row lock
+ * first makes the second one wait, and then see the first one's name. Always taken before any tag row is
+ * touched, and it is the only lock these operations take on a category, so it cannot deadlock.
+ */
+export const lockCategory = (tx: Queryable, categoryId: string) =>
+  tx.$queryRaw`SELECT 1 FROM tag_category WHERE id = ${categoryId}::uuid FOR UPDATE`;
+
 const liveDepartment = async (db: Queryable, id: string) => {
   const c = await db.department.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
   if (!c) throw notFound('Department not found');
@@ -148,6 +157,8 @@ export async function addDepartmentTechnology(
   const run = () =>
     db.$transaction(async (tx) => {
       await liveDepartment(tx, departmentId);
+      const category = await tx.tagCategory.findUniqueOrThrow({ where: { slug: 'technology' } });
+      await lockCategory(tx, category.id);
       const all = await tx.tag.findMany({
         where: IN_TECH,
         select: { id: true, value: true, label: true, archivedAt: true },
@@ -155,7 +166,6 @@ export async function addDepartmentTechnology(
       const existing = all.find((t) => keyOf(t.label) === key || keyOf(t.value) === key);
       let tag = existing;
       if (!tag) {
-        const category = await tx.tagCategory.findUniqueOrThrow({ where: { slug: 'technology' } });
         tag = await tx.tag.create({
           data: {
             categoryId: category.id,
@@ -268,6 +278,8 @@ export async function renameTechnology(
   const key = keyOf(label);
   if (!hasLetterOrDigit(label)) throw badRequest('Use letters or numbers in the name');
   return db.$transaction(async (tx) => {
+    const category = await tx.tagCategory.findUniqueOrThrow({ where: { slug: 'technology' } });
+    await lockCategory(tx, category.id);
     const all = await tx.tag.findMany({ where: IN_TECH, select: { id: true, label: true } });
     const current = all.find((t) => t.id === tagId);
     if (!current) throw notFound('Technology not found');

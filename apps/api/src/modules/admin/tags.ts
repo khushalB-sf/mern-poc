@@ -4,7 +4,7 @@ import { AppError, badRequest, notFound } from '../../http/errors.js';
 import type { AuthUser } from '../../types/express.js';
 import { recordAudit } from '../audit/audit.repo.js';
 import { tagUsageCounts } from '../questions/question.repo.js';
-import { freeValue, hasLetterOrDigit, keyOf, slugOf } from './technologies.js';
+import { freeValue, hasLetterOrDigit, keyOf, lockCategory, slugOf } from './technologies.js';
 
 /**
  * Seniority levels, question types and any other category except technology. Technologies belong to
@@ -39,11 +39,16 @@ export async function addTag(db: Db, log: Logger, actor: AuthUser, slug: string,
   const label = rawLabel.trim();
   if (!hasLetterOrDigit(label)) throw badRequest('Use letters or numbers in the name');
   return db.$transaction(async (tx) => {
-    const category = await tx.tagCategory.findFirst({
-      where: { slug, NOT: { slug: 'technology' } },
-      include: { tags: { select: { label: true, value: true } } },
-    });
-    if (!category) throw notFound('List not found');
+    const found = await tx.tagCategory.findFirst({ where: { slug, NOT: { slug: 'technology' } } });
+    if (!found) throw notFound('List not found');
+    await lockCategory(tx, found.id); // before reading the names: see the module comment on lockCategory
+    const category = {
+      ...found,
+      tags: await tx.tag.findMany({
+        where: { categoryId: found.id },
+        select: { label: true, value: true },
+      }),
+    };
     const key = keyOf(label);
     if (category.tags.some((t) => keyOf(t.label) === key || keyOf(t.value) === key)) throw exists();
     const tag = await tx.tag.create({
@@ -72,7 +77,13 @@ export async function renameTag(
   const label = rawLabel.trim();
   if (!hasLetterOrDigit(label)) throw badRequest('Use letters or numbers in the name');
   return db.$transaction(async (tx) => {
-    const current = await tx.tag.findFirst({ where: { id, ...NOT_TECHNOLOGY } });
+    const probe = await tx.tag.findFirst({
+      where: { id, ...NOT_TECHNOLOGY },
+      select: { categoryId: true },
+    });
+    if (!probe) throw notFound('Tag not found');
+    await lockCategory(tx, probe.categoryId);
+    const current = await tx.tag.findFirst({ where: { id, ...NOT_TECHNOLOGY } }); // re-read: it may have changed while we waited
     if (!current) throw notFound('Tag not found');
     const siblings = await tx.tag.findMany({
       where: { categoryId: current.categoryId, id: { not: id } },
