@@ -156,6 +156,9 @@ export function AppShell() {
             <SideLink to="/how-it-works" icon="info">
               How it works
             </SideLink>
+            <SideLink to="/201-tasks" icon="check">
+              201 tasks
+            </SideLink>
           </nav>
 
           {me && isAdmin(me) && (

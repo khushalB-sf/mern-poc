@@ -42,3 +42,4 @@ If you did: **what did it get wrong, and what did you change so it would not hap
 
 - [ ] Anything that said the old behaviour is updated (README, `docs/`, the How it works page)
 - [ ] A teaching note exists in `docs/201/` if this is a 201 task (what, why, how, rejected alternatives, check-yourself questions)
+- [ ] The 201 tasks page has an entry for this ticket (`apps/web/src/features/how-it-works/tasks201.ts`: what we did, decisions, before/after, screenshots, this PR's link)
