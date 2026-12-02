@@ -245,6 +245,10 @@ export async function updateUser(
  */
 export async function restoreUser(db: Db, log: Logger, actor: AuthUser, id: string) {
   return db.$transaction(async (tx) => {
+    // Row lock first: two restores of one user are one restore and one 404, not two audit rows (T-33).
+    const deleted = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
+    if (deleted.length === 0) throw notFound('Deleted user not found');
     const current = await tx.appUser.findFirst({ where: { id, deletedAt: { not: null } } });
     if (!current) throw notFound('Deleted user not found');
     await tx.appUser.update({ where: { id }, data: { deletedAt: null, active: false } });

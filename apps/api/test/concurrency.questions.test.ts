@@ -234,3 +234,17 @@ describe('two deletes of the same question', () => {
     expect(await count('QUESTION_DELETED')).toBe(1);
   });
 });
+
+describe('two admins restore the same deleted question', () => {
+  it('one restores it; the other is a 404; the log has one QUESTION_RESTORED', async () => {
+    await remove(world.users.admin)(); // delete it first (a plain, unraced delete)
+    const restore = () =>
+      request(app)
+        .post(`/api/admin/questions/${pending.id}/restore`)
+        .set('Cookie', cookieFor(world.users.admin.id));
+    const r = await race(lockRow(pending.id), restore, restore);
+    expect([r.first.status < 300, r.second.status]).toEqual([true, 404]);
+    expect(await count('QUESTION_RESTORED')).toBe(1);
+    expect((await row()).deletedAt).toBeNull();
+  });
+});

@@ -444,6 +444,7 @@ export async function listDeletedQuestions(
 
 /** Admin only. Undoes softDeleteQuestion; refused while the question's department is deleted. */
 export async function restoreQuestion(db: Queryable, id: string) {
+  await lockQuestion(db, id); // two restores of one question are one restore and one 404, not two audit rows (T-33)
   const row = await db.question.findFirst({
     where: { id, deletedAt: { not: null } },
     select: { text: true, department: { select: { name: true, deletedAt: true } } },

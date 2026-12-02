@@ -155,6 +155,17 @@ describe('a request from an admin who is deleted at that moment', () => {
   });
 });
 
+describe('two admins restore the same deleted user', () => {
+  it('one restores it; the other is a 404; the log has one USER_RESTORED', async () => {
+    const target = world.users.plain;
+    await send(world.users.admin, 'delete', `/users/${target.id}`)();
+    const restore = send(world.users.admin, 'post', `/users/${target.id}/restore`);
+    const r = await race(userRow(target.id), restore, restore);
+    expect([r.first.status < 300, r.second.status]).toEqual([true, 404]);
+    expect(await audit('USER_RESTORED')).toBe(1);
+  });
+});
+
 describe('two requests create the same email', () => {
   it('the unique index decides: one account, one 409 EMAIL_EXISTS (no check-then-insert race)', async () => {
     const body = {

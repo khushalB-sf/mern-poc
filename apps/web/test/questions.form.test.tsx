@@ -53,6 +53,21 @@ describe('add question', () => {
     expect(await screen.findByText('Question submitted for review')).toBeInTheDocument();
   });
 
+  it('a department deleted while the form was open: the message is on the department field', async () => {
+    mockApi({
+      ...baseHandlers,
+      'POST /api/questions': {
+        status: 404,
+        body: { error: { code: 'NOT_FOUND', message: 'Department not found' } },
+      },
+    });
+    renderApp('/questions/new');
+    await fillQuestion();
+    await userEvent.selectOptions(await screen.findByLabelText(/Who can see/), 'c1');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByText("That department isn't available to you.")).toBeInTheDocument();
+  });
+
   it('omits the department picker when the user has no departments (nothing to restrict to)', async () => {
     mockApi({ ...baseHandlers, 'GET /api/departments': { body: { items: [] } } });
     renderApp('/questions/new');
@@ -183,6 +198,22 @@ describe('edit question', () => {
       tags: ['technology:react'],
       expectedUpdatedAt: mine.updatedAt, // the version that was opened, so a concurrent edit is caught
     });
+  });
+
+  it('a question deleted while the form was open: says so, instead of an error on a field this form does not have', async () => {
+    mockApi({
+      ...baseHandlers,
+      'GET /api/questions/q1': { body: { question: mine } },
+      'GET /api/questions/q1/history': { body: { items: [] } },
+      'PATCH /api/questions/q1': {
+        status: 404,
+        body: { error: { code: 'NOT_FOUND', message: 'Question not found' } },
+      },
+    });
+    renderApp('/questions/q1/edit');
+    await userEvent.type(await screen.findByLabelText('Question'), ' again');
+    await userEvent.click(screen.getByRole('button', { name: 'Save and resubmit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/this question no longer exists/i);
   });
 
   it("explains that an author can't edit someone else's question", async () => {
