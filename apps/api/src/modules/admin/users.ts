@@ -284,6 +284,11 @@ export async function setUserDepartments(
 ) {
   const wanted = [...new Set(departmentIds)];
   return db.$transaction(async (tx) => {
+    // Lock the user row first. Without it this runs alongside deleteUser (the foreign-key check on a new grant does not
+    // wait for a delete), and grants could be saved for a user who was deleted a moment earlier (T-33).
+    const live = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    if (live.length === 0) throw notFound('User not found');
     const user = await tx.appUser.findFirst({
       where: { id, deletedAt: null },
       select: {

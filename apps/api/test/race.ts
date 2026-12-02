@@ -28,9 +28,10 @@ async function blockedCount(observer: pg.Client) {
 }
 
 async function waitUntilBlocked(observer: pg.Client, n: number, what: string) {
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + 3000; // shorter than the test timeout, so a missing lock reports itself instead of timing out
   while ((await blockedCount(observer)) < n) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${n} request(s) to block on the lock (${what})`);
+    if (Date.now() > deadline)
+      throw new Error(`timed out waiting for ${n} request(s) to block on the lock (${what})`);
     await new Promise((r) => setTimeout(r, 10));
   }
 }

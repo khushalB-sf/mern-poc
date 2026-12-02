@@ -53,9 +53,20 @@ export async function getDepartmentImpact(db: Db, id: string) {
   };
 }
 
+/**
+ * Row lock on a live department (or, when restoring, a deleted one). Two admins acting on the same department queue here,
+ * and the second one sees what the first did: two deletes are one delete and one 404, not two deletes (T-33).
+ */
+async function lockDepartment(tx: Prisma.TransactionClient, id: string, deleted: boolean) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM department WHERE id = ${id}::uuid AND (deleted_at IS NOT NULL) = ${deleted} FOR UPDATE`;
+  return rows.length > 0;
+}
+
 /** Undoes deleteDepartment: the department, its grants and all its questions come back as they were. */
 export async function restoreDepartment(db: Db, log: Logger, actor: AuthUser, id: string) {
   return db.$transaction(async (tx) => {
+    if (!(await lockDepartment(tx, id, true))) throw notFound('Deleted department not found');
     const current = await tx.department.findFirst({ where: { id, deletedAt: { not: null } } });
     if (!current) throw notFound('Deleted department not found');
     await tx.department.update({ where: { id }, data: { deletedAt: null } });
@@ -128,6 +139,7 @@ export async function updateDepartment(
 ) {
   try {
     return await db.$transaction(async (tx) => {
+      if (!(await lockDepartment(tx, id, false))) throw notFound('Department not found');
       const current = await tx.department.findFirst({ where: { id, deletedAt: null } });
       if (!current) throw notFound('Department not found');
 
@@ -166,6 +178,7 @@ export async function updateDepartment(
 /** Soft delete: the department and every question in it disappear; grants and history stay on record. */
 export async function deleteDepartment(db: Db, log: Logger, actor: AuthUser, id: string) {
   await db.$transaction(async (tx) => {
+    if (!(await lockDepartment(tx, id, false))) throw notFound('Department not found');
     const current = await tx.department.findFirst({ where: { id, deletedAt: null } });
     if (!current) throw notFound('Department not found');
     const now = new Date();
