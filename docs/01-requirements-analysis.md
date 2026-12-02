@@ -86,7 +86,7 @@ These are not stated in the brief but follow directly from §3.4. Skipping them 
 | IMP-05 | A question's client is set at creation only (requires a grant for that client) and is **immutable afterwards** | High | Re-scoping would expose restricted content (and its history) to everyone, or hide it from its author | Tests: grant check on create; PATCH containing `clientId` → 400 |
 | IMP-06 | Fixed taxonomy: categories (and tag values) are seeded; clients cannot invent categories | High | "A tag category that doesn't exist" must be rejectable (§6) | Validation test |
 | IMP-07 | A rejected duplicate creates no question, so the audit trail needs an event that is not tied to a question row (nullable `question_id`) | High | Required to satisfy AUD-01 | Test |
-| IMP-08 | `clientId` as a filter parameter for an unpermitted client behaves like a nonexistent client | High | Else it is a client-existence oracle | Test |
+| IMP-08 | `departmentId` (formerly `clientId`) as a filter parameter for an unpermitted department behaves like a nonexistent client | High | Else it is a client-existence oracle | Test |
 
 ### 2.4 Recommended additions (R — mine, not in the brief)
 

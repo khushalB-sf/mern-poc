@@ -27,7 +27,7 @@ Attack suites: `apps/api/test/security.auth.test.ts`, `security.access.test.ts`,
 
 - **Authorization sweep (BFLA):** every `/api/admin/*` route in the manifest: anonymous 401, every non-admin role 403, admin passes the gate. Authors/reviewers/readers cannot create, edit others' questions, review (incl. their own), promote themselves, or grant themselves departments.
 - **Existence oracles:** a question or department you may not see is byte-identical to one that does not exist on GET, history, PATCH, DELETE, review, create, search-by-department. The duplicate check never reveals a restricted question. Other teams' departments and technologies are never listed.
-- **Mass assignment:** `status`, `authorId`, `id`, `deletedAt`, `archivedAt`, `clientId` (on edit), `client` are rejected with 400 on questions and admin bodies (strict schemas).
+- **Mass assignment:** `status`, `authorId`, `id`, `deletedAt`, `archivedAt`, `departmentId` (on edit) are rejected with 400 on questions and admin bodies (strict schemas).
 - **Soft-delete leaks:** deleted questions/departments/users and archived technologies are gone on every read path, even for admins; sessions of deleted users die; restore routes are admin-only and only for things actually deleted; restoring a department does not widen anyone's access.
 - **Tokens:** `alg=none`, wrong secret/issuer/algorithm, refresh used as access (and the reverse), tampered subject, replayed refresh token (family revoked), password reset / deactivate / delete revoke refresh families at once.
 - **CSRF:** `Origin: null`, other port/scheme, look-alike hosts, upper-cased origin, method-override headers.
