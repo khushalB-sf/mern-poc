@@ -126,6 +126,7 @@ The branch adds no migration, so on its own the check has nothing to run. It is 
 6. **A "no migration in this branch" check proves nothing.** This branch adds no migration, so the CI step has nothing to run on it. The only evidence it works is a deliberately bad migration turning it red, which was done and then deleted.
 7. **The `Deprecation` header cannot see response fields.** A response is not the caller's choice. For fields the check is the compiler: delete the old field from the web's types and `tsc` lists every remaining use.
 8. **`clientId` in a test is not always a request.** A few tests read the audit log, where the key must stay `clientId`. They were left alone, and a dedicated test now pins the rule.
+9. **The browser accessibility scan failed on CI, not on my machine.** Rewording the in-app text made one table slightly wider; on the CI machine's fonts it scrolled sideways, and a sideways-scrolling area that keyboard users cannot focus is a violation (`scrollable-region-focusable`). It was a latent bug that fonts had hidden. Reproduced by narrowing the browser to 1100 px; fixed by making every scrollable table wrapper focusable and labelled. *Lesson: a green run on one machine is not green; the pull request's CI is the check that counts, and layout differs between machines.*
 
 ## How to verify it yourself
 

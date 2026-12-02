@@ -56,7 +56,12 @@ export function ApproachPanel() {
 export function SecurityPanel() {
   return (
     <Detail>
-      <div className="overflow-x-auto rounded-md border border-line bg-surface">
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label="Threats, the defence, and the tests that prove it"
+        className="overflow-x-auto rounded-md border border-line bg-surface"
+      >
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Threats, the defence, and the tests that prove it</caption>
           <thead>
@@ -129,7 +134,12 @@ export function PathPanel() {
           For each feature: who can use it, the API route it calls, the rule the server enforces,
           the database tables it changes and the tests that prove it.
         </p>
-        <div className="mt-3 overflow-x-auto rounded-md border border-line bg-surface">
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label="Each feature with its API, rules, tables and tests"
+          className="mt-3 overflow-x-auto rounded-md border border-line bg-surface"
+        >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">
               Each feature with its API, rules, tables and tests
@@ -218,7 +228,12 @@ export function Path201Panel() {
           <h3 id={`p201-stage-${stage}`} className="text-lg font-semibold">
             Stage {stage} · {title}
           </h3>
-          <div className="mt-3 overflow-x-auto rounded-md border border-line bg-surface">
+          <div
+            role="region"
+            tabIndex={0}
+            aria-label={`Stage ${stage} modules with their status`}
+            className="mt-3 overflow-x-auto rounded-md border border-line bg-surface"
+          >
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Stage {stage} modules with their status</caption>
               <thead>
