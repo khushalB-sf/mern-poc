@@ -42,6 +42,7 @@ One branch per task, cut from `dev`. Each task has its own teaching record in `d
 | T-30 Cursor pagination for the question list | Done, merged to `dev` | `docs/201/T-30-cursor-pagination.md` |
 | T-32 Expand-and-contract: client → department API rename | Done on branch `feat/T-32-expand-contract-department` (PR #5) | `docs/201/T-32-expand-and-contract.md`, `docs/runbook-migrations.md` |
 | T-33 Concurrency matrix (races, partial failure, deadlock, two tabs) | Done on branch `feat/T-33-concurrency-matrix` (PR #6) | `docs/201/T-33-concurrency-matrix.md`, `docs/concurrency.md`, `docs/two-tabs-spec.md` |
+| T-34 Authorization as one policy (policy module, route access classes and wrong-department sweep, read-only API keys, RLS spike) | Done (PR #7 into `dev`) | `docs/201/T-34-authorization-policy.md`, `docs/permissions.md`, `docs/spikes/rls.md` |
 
 **Test status:** run `npm test -w @qb/api` and `npm test -w @qb/web` (both green; `npm run test:cov -w @qb/api` for coverage). Counts are deliberately not written here any more: they went stale within a week. The red-team results and coverage figures are in `06-security-review.md`.
 **Mutation checks (each restored afterwards):** dropping the visibility predicate from search fails 11 tests and from get-by-id fails the IMP-02 test; dropping the edit-permission check fails 5; making the duplicate search see restricted rows fails 2; returning 403 instead of 404 for invisible edits fails 5.

@@ -7,15 +7,13 @@
  * An architecture-guard test fails if any other file references the table.
  */
 import { Prisma } from '../../generated/prisma/client.js';
-import type { QuestionStatus, Role } from '../../generated/prisma/enums.js';
+import type { QuestionStatus } from '../../generated/prisma/enums.js';
 import type { Queryable } from '../../db/prisma.js';
 import { encodeCursor, encodeQuestionCursor, type QuestionCursor } from '../../http/cursor.js';
 import { AppError, notFound } from '../../http/errors.js';
+import { reviewQueue, visibilityOf, type Actor } from '../../policy/index.js';
 
-export interface Actor {
-  id: string;
-  role: Role;
-}
+export type { Actor };
 
 export interface SearchFilters {
   q?: string | undefined;
@@ -74,30 +72,28 @@ const SEARCH_VECTOR = Prisma.raw(
 );
 
 /**
- * The single visibility rule. Department grants always apply, except to ADMIN, who sees everything.
- * On top of that, status limits what each role may read:
- *   USER     approved only            AUTHOR   approved + their own, at any status
- *   REVIEWER every status (they decide, and need to see what they decided)
- *   ADMIN    every status
+ * The single visibility rule, as SQL. WHICH rows each role may read is data in `src/policy` (`visibilityOf`);
+ * this function only turns that data into a predicate. Soft-deleted rows are gone for everyone.
  */
 const visible = (actor: Actor) => {
   // Soft-deleted questions, and questions of a soft-deleted department, are gone for everyone, admins included.
   const live = Prisma.sql`(q.deleted_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM department dc WHERE dc.id = q.department_id AND dc.deleted_at IS NOT NULL
   ))`;
-  if (actor.role === 'ADMIN') return live;
-  const granted = Prisma.sql`(
+  const v = visibilityOf(actor);
+  const granted = v.everyDepartment
+    ? Prisma.sql`TRUE`
+    : Prisma.sql`(
     q.department_id IS NULL
     OR EXISTS (SELECT 1 FROM department_grant g WHERE g.user_id = ${actor.id}::uuid AND g.department_id = q.department_id)
   )`;
-  switch (actor.role) {
-    case 'REVIEWER':
-      return Prisma.sql`(${live} AND ${granted})`;
-    case 'AUTHOR':
-      return Prisma.sql`(${live} AND ${granted} AND (q.status = 'APPROVED' OR q.author_id = ${actor.id}::uuid))`;
-    default:
-      return Prisma.sql`(${live} AND ${granted} AND q.status = 'APPROVED')`;
-  }
+  const status =
+    v.statuses === 'all'
+      ? Prisma.sql`TRUE`
+      : v.statuses === 'approved'
+        ? Prisma.sql`q.status = 'APPROVED'`
+        : Prisma.sql`(q.status = 'APPROVED' OR q.author_id = ${actor.id}::uuid)`;
+  return Prisma.sql`(${live} AND ${granted} AND ${status})`;
 };
 
 const COLUMNS = Prisma.sql`q.id, q."text", q.answer_notes AS "answerNotes", q.created_at AS "createdAt",
@@ -507,11 +503,10 @@ export async function reviewSummary(db: Queryable, actor: Actor) {
     GROUP BY t.status, t.own`;
   const sum = (pick: (r: (typeof rows)[number]) => boolean) =>
     rows.filter(pick).reduce((a, r) => a + Number(r.n), 0);
-  const canReview = actor.role === 'REVIEWER' || actor.role === 'ADMIN';
+  const queue = reviewQueue(actor);
   return {
-    toReview: canReview
-      ? sum((r) => r.status === 'PENDING' && (actor.role === 'ADMIN' || !r.own))
-      : 0,
+    toReview:
+      queue === 'none' ? 0 : sum((r) => r.status === 'PENDING' && (queue === 'all' || !r.own)),
     mine: {
       pending: sum((r) => r.own && r.status === 'PENDING'),
       rejected: sum((r) => r.own && r.status === 'REJECTED'),

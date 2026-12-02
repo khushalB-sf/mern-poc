@@ -287,4 +287,48 @@ export const TASKS_201: Task201[] = [
     pr: { number: 6, url: `${REPO}/pull/6` },
     record: 'docs/201/T-33-concurrency-matrix.md',
   },
+  {
+    ticket: 'UNT-T56800',
+    id: 'T-34',
+    title: 'Authorization as one policy (201 1.10)',
+    modules: ['1.10'],
+    did: [
+      'Froze what the API did as a 251-row table (9 users, every question state, 5 actions, plus lists, counters and pickers) on the untouched code, then moved eleven scattered rules into one policy module. The table did not change.',
+      'Made every one of the 55 routes declare who may reach it, and swept the wrong-department answers: byte-identical to "no such question", with nothing written.',
+      "Added read-only API keys: hashed, shown once, default-deny, never more than their owner may see right now, revoked with the owner's sessions, audited, capped and expiring.",
+      'Spiked Postgres row-level security on a scratch database and wrote down why it stays off.',
+    ],
+    decisions: [
+      {
+        choice:
+          "Freeze today's behaviour before moving any rule, and never compute expectations from the policy.",
+        why: 'If the expected values came from the policy, editing a policy cell would change the code and the test together and nothing would fail.',
+      },
+      {
+        choice: 'Three outcomes in a fixed order: hidden (404), forbidden (403), conflict (409).',
+        why: 'Checking the role before visibility turns every "you may not" into proof that the row exists.',
+      },
+      {
+        choice:
+          'API keys are default-deny with a short allowlist, and the key lookup is a SHA-256, not Argon2.',
+        why: 'A new route stays closed to keys until someone opens it. A token is 256 random bits, so there is nothing to guess; a slow hash on every call would be a way to keep the server busy.',
+      },
+      {
+        choice: 'Leave row-level security off.',
+        why: 'Measured: it bypasses for the current database role, duplicates the rule in SQL, and made keyword search 10 to 50 times slower (the plan falls from the index to a full scan).',
+      },
+    ],
+    before: [
+      'Eleven places decided who may do what; a new route could forget its check without any test noticing.',
+      "No way to give a script read access without sharing a person's password.",
+      'Row-level security was "deferred" with a guess for a reason.',
+    ],
+    after: [
+      'One module and a generated page (docs/permissions.md); a guard test fails if a role check appears anywhere else.',
+      'The sweep found a real hole while it was being written: the key allowlist matched /questions/summary.',
+      'Keys, with 25 tests and 12 caught mutations; the RLS decision rests on numbers.',
+    ],
+    pr: { number: 7, url: `${REPO}/pull/7` },
+    record: 'docs/201/T-34-authorization-policy.md',
+  },
 ];

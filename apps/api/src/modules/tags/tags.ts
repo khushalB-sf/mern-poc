@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { Queryable } from '../../db/prisma.js';
 import { AppError } from '../../http/errors.js';
-import { globalTagIds, type Actor } from '../questions/question.repo.js';
+import { seesEveryDepartment, type Actor } from '../../policy/index.js';
+import { globalTagIds } from '../questions/question.repo.js';
 
 /** "category:value", lowercase slugs, e.g. technology:react or type:system-design. */
 export const tagString = z
@@ -134,7 +135,7 @@ export async function filterTechnologyIds(
   db: Queryable,
   actor: Actor,
 ): Promise<Set<string> | null> {
-  if (actor.role === 'ADMIN') return null;
+  if (seesEveryDepartment(actor)) return null;
   const links = await db.departmentTag.findMany({
     where: {
       department: { deletedAt: null, grants: { some: { userId: actor.id } } },

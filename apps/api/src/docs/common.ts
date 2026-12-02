@@ -52,3 +52,5 @@ export const tagIdParam = {
   schema: { type: 'string', format: 'uuid' },
 };
 export const secured = [{ cookieAuth: [] }];
+/** Endpoints an API key may also call (src/policy KEY_ROUTES). */
+export const securedOrKey = [{ cookieAuth: [] }, { bearerKey: [] }];

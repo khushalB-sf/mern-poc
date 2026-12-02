@@ -6,6 +6,7 @@ import type { Db, Queryable } from '../../db/prisma.js';
 import { AppError, badRequest, forbidden, notFound } from '../../http/errors.js';
 import { encodeCursor } from '../../http/cursor.js';
 import { recordAudit } from '../audit/audit.repo.js';
+import { revokeKeysOf } from '../keys/keys.js';
 import { hashPassword } from '../auth/password.js';
 import type { AuthUser } from '../../types/express.js';
 import { isUnique } from './unique.js';
@@ -230,7 +231,10 @@ export async function updateUser(
           payload: { userId: id, changes: changed, passwordReset: Boolean(passwordHash) },
         });
       }
-      if (passwordHash || patch.active === false) await signOutEverywhere(tx, id);
+      if (passwordHash || patch.active === false) {
+        await signOutEverywhere(tx, id);
+        await revokeKeysOf(tx, log, actor.id, id, 'sessions ended (deactivated or password reset)');
+      }
       return loadUser(tx, id);
     });
   } catch (e) {
@@ -270,6 +274,7 @@ export async function deleteUser(db: Db, log: Logger, actor: AuthUser, id: strin
     if (current.role === 'ADMIN' && current.active) await assertAnotherAdminRemains(tx, id);
     await tx.appUser.update({ where: { id }, data: { deletedAt: new Date(), active: false } });
     await signOutEverywhere(tx, id);
+    await revokeKeysOf(tx, log, actor.id, id, 'user deleted');
     await recordAudit(tx, log, {
       type: 'USER_DELETED',
       actorId: actor.id,

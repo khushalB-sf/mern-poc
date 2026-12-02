@@ -82,7 +82,7 @@ Test names are the `describe`/`it` titles in the named file. "File" means the wh
 | R-02 Argon2id and JWT | Verified | `auth.test.ts` (28), `security.auth.test.ts` (35) |
 | R-03 helmet, CORS, rate limits | Verified | `security.http.test.ts` (16), `ratelimit.test.ts` (8), `ratelimit.store.test.ts` (3 with Redis) |
 | R-04 structured logs with request ids and redaction | Verified | `observability.test.ts` (8) |
-| R-05 Postgres row-level security | **Not built** | Deferred by ADR-005; an architecture-guard test is the substitute. Spiked in T-34 |
+| R-05 Postgres row-level security | **Not built** (spiked, deliberately deferred) | Spiked on 2026-12-02 (`docs/spikes/rls.md`, `npm run rls-spike -w @qb/api`): same answer as the app's rule for 150 users, but it bypasses for the current DB role, duplicates the rule in SQL and made keyword search 10 to 50 times slower at 10,000 rows. ADR-005 stands (addendum). Substitutes: the architecture-guard test, the policy module and the wrong-department sweep (T-34) |
 | R-06 OpenAPI document | Verified | `docs.test.ts` (9), `contract.test.ts` (4): every real response matches the documented schema |
 | R-07 CI | **Partially verified** | Written, and it ran on GitHub: every step passed except the dependency audit. The fix is on this branch. **Green on GitHub is unconfirmed until this is merged and re-run** |
 | R-08 UI | Verified | 242 web tests; 11 browser journeys; accessibility scans in `a11y.test.tsx` and in the browser journeys |

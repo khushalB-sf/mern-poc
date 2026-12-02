@@ -1,4 +1,4 @@
-import { R, errorResponse, idParam, json, ref, secured } from './common.js';
+import { R, errorResponse, idParam, json, ref, secured, securedOrKey } from './common.js';
 
 export const paths = {
   '/health': {
@@ -117,7 +117,7 @@ export const paths = {
       summary: 'Tag categories and values (global taxonomy, no counts)',
       description:
         "With `for=filter`, the Technology category is narrowed to technologies used by the caller's departments.",
-      security: secured,
+      security: securedOrKey,
       parameters: [
         {
           name: 'for',
@@ -165,7 +165,7 @@ export const paths = {
     get: {
       tags: ['Reference data'],
       summary: 'Departments you are granted (ADMIN: all). Others are never disclosed',
-      security: secured,
+      security: securedOrKey,
       responses: {
         200: {
           description: 'OK',
@@ -200,7 +200,7 @@ export const paths = {
       summary: 'Search and filter questions',
       description:
         "One database query applies visibility, keyword search, tag filters, counting and paging. **Filters:** values within a category are OR'd, categories are AND'ed, e.g. `tags=technology:react,technology:nodejs,seniority:senior` means (React OR Node) AND Senior. **Keyword:** Postgres full-text search over question text and answer notes (English stemming, `websearch` syntax). Ordered by relevance when `q` is given, otherwise newest first. A user without a department grant gets results identical to a genuine zero-match for anything matching only that department's questions.",
-      security: secured,
+      security: securedOrKey,
       parameters: [
         {
           name: 'q',
@@ -295,7 +295,7 @@ export const paths = {
     get: {
       tags: ['Questions'],
       summary: 'One question',
-      security: secured,
+      security: securedOrKey,
       parameters: [idParam],
       responses: {
         200: {
@@ -441,7 +441,7 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Change history: who added/edited and when',
       description: 'Only for questions you can see. Duplicate-override details are not exposed.',
-      security: secured,
+      security: securedOrKey,
       parameters: [idParam],
       responses: {
         200: {

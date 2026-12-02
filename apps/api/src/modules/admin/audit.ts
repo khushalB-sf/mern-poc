@@ -30,6 +30,8 @@ const AUDIT_TYPES = [
   'TAG_UPDATED',
   'TAG_LINKED',
   'TAG_UNLINKED',
+  'API_KEY_CREATED',
+  'API_KEY_REVOKED',
 ] as const;
 
 const date = (end: boolean) =>

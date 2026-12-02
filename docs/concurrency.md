@@ -69,6 +69,14 @@ So a read-then-write that must not be raced **needs an explicit lock**. We did n
 | Add / rename a technology | category lock (+ unique index) | one technology per name | ✓ |
 | Deleting departments, or removing a technology, while others change which departments share it | none | the result is a state one admin could have reached alone (for example a technology left active with no department using it, which "Other" lists) | *Reasoned*, not tested |
 
+### API keys
+
+| Write | Protected by | What overlapping requests leave behind | Proof |
+|---|---|---|---|
+| Make a key (the cap of 10 active) | the owner's `app_user` row lock, then count | five simultaneous requests at nine keys: exactly one `201`, four `409 TOO_MANY_KEYS` | ✓ `apikeys.test.ts` (mutation-checked: without the lock the cap is exceeded) |
+| Revoke a key, several at once | an atomic conditional update (`WHERE revoked_at IS NULL`), the audit row only if it changed a row | one revocation, one audit row, every caller `204` | ✓ |
+| Deactivate / delete / reset the owner while a key is in use | none needed: the key's permission is read from the owner's row on every call | the next call is a `401`; the keys are also revoked and audited in the same transaction | ✓ |
+
 ### Authentication
 
 | Write | Protected by | Result | Proof |
