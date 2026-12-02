@@ -200,8 +200,13 @@ export const schemas = {
         type: 'object',
         properties: {
           limit: { type: 'integer' },
-          offset: { type: 'integer' },
-          total: { type: 'integer' },
+          offset: { type: 'integer', deprecated: true },
+          total: { type: 'integer', description: 'Everything that matches the filters, not just this page.' },
+          nextCursor: {
+            type: ['string', 'null'],
+            description:
+              'Send this as `cursor` to get the next page; null when there is no next page. Opaque: do not build or edit it.',
+          },
         },
       },
     },

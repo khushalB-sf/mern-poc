@@ -2,8 +2,6 @@ import type { QuestionStatus } from '../../shared/api/types';
 
 /** Filter state lives in the URL, so a filtered view can be shared, bookmarked and reached with Back. */
 export const PAGE_SIZE = 20;
-/** The API refuses to page deeper than this offset; the list stops there and asks for a narrower search. */
-export const MAX_OFFSET = 10_000;
 
 export const STATUSES: readonly QuestionStatus[] = ['PENDING', 'APPROVED', 'REJECTED'];
 
@@ -16,8 +14,11 @@ export interface Filters {
   status: QuestionStatus | '';
   /** Only the questions you wrote. */
   mine: boolean;
-  /** 1-based. */
-  page: number;
+  /**
+   * Where this page starts: the API's `page.nextCursor` from the page before. '' is the first page. It lives in the URL
+   * (so a page can be shared), but it is opaque: never built or edited here, only passed back.
+   */
+  cursor: string;
 }
 
 export const EMPTY_FILTERS: Filters = {
@@ -26,11 +27,10 @@ export const EMPTY_FILTERS: Filters = {
   clientId: '',
   status: '',
   mine: false,
-  page: 1,
+  cursor: '',
 };
 
 export function parseFilters(sp: URLSearchParams): Filters {
-  const page = Number.parseInt(sp.get('page') ?? '1', 10);
   const status = sp.get('status') as QuestionStatus;
   return {
     q: sp.get('q') ?? '',
@@ -38,7 +38,7 @@ export function parseFilters(sp: URLSearchParams): Filters {
     clientId: sp.get('clientId') ?? '',
     status: STATUSES.includes(status) ? status : '',
     mine: sp.get('mine') === 'true',
-    page: Number.isFinite(page) && page >= 1 ? page : 1,
+    cursor: sp.get('cursor') ?? '',
   };
 }
 
@@ -50,15 +50,13 @@ export function toSearchParams(f: Filters): URLSearchParams {
   if (f.clientId) sp.set('clientId', f.clientId);
   if (f.status) sp.set('status', f.status);
   if (f.mine) sp.set('mine', 'true');
-  if (f.page > 1) sp.set('page', String(f.page));
+  if (f.cursor) sp.set('cursor', f.cursor);
   return sp;
 }
 
 export function toApiQuery(f: Filters): string {
-  const sp = new URLSearchParams({
-    limit: String(PAGE_SIZE),
-    offset: String((f.page - 1) * PAGE_SIZE),
-  });
+  const sp = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (f.cursor) sp.set('cursor', f.cursor);
   if (f.q.trim()) sp.set('q', f.q.trim());
   if (f.tags.length) sp.set('tags', [...f.tags].sort().join(','));
   if (f.clientId) sp.set('clientId', f.clientId);
@@ -71,8 +69,8 @@ export const activeFilterCount = (f: Filters) =>
   f.tags.length + (f.clientId ? 1 : 0) + (f.status ? 1 : 0) + (f.mine ? 1 : 0);
 export const hasAnyFilter = (f: Filters) => activeFilterCount(f) > 0 || f.q.trim() !== '';
 
-/** Toggle one "category:value" tag; always returns to page 1 because the result set changed. */
+/** Toggle one "category:value" tag; always returns to the first page because the result set changed. */
 export function toggleTag(f: Filters, tag: string): Filters {
   const tags = f.tags.includes(tag) ? f.tags.filter((t) => t !== tag) : [...f.tags, tag];
-  return { ...f, tags: tags.sort(), page: 1 };
+  return { ...f, tags: tags.sort(), cursor: '' };
 }

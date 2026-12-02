@@ -60,7 +60,7 @@ sequenceDiagram
   M->>M: validate query (Zod): unknown category => 400
   M->>S: search(actor, filters)
   S->>R: search(actor, filters)
-  R->>D: page query: visibility + tag EXISTS + tsquery + LIMIT/OFFSET
+  R->>D: page query: visibility + tag EXISTS + tsquery + cursor condition + LIMIT (n+1)
   R->>D: count query: same WHERE (run in parallel)
   D-->>R: rows, total
   R-->>S: items, total
@@ -124,7 +124,9 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 
 **Why 403 vs 404 order on PATCH:** visibility first. A `USER`/other-author editing a *visible* question gets 403 (they know it exists, no leak). Any edit of an *invisible* question gets 404, same as a random ID.
 
-**`GET /questions` query:** `q` (≤200 chars, `websearch_to_tsquery`), `tags` (comma list of `category:value`, grouped by category server-side: OR within, AND across), `clientId` (uuid; just an extra predicate: ungranted ≡ nonexistent ≡ zero rows), `mine` (`true`: only your own), `status`, `limit` (1-50, default 20), `offset` (0-10,000; deeper than that is a 400 and the UI asks for a narrower search). Sort: `ts_rank` desc when `q` present, else `created_at` desc; tiebreak `id`. Unknown category → 400; unknown value in a known category → 400.
+**`GET /questions` query:** `q` (≤200 chars, `websearch_to_tsquery`), `tags` (comma list of `category:value`, grouped by category server-side: OR within, AND across), `clientId` (uuid; just an extra predicate: ungranted ≡ nonexistent ≡ zero rows), `mine` (`true`: only your own), `status`, `limit` (1-50, default 20), `cursor` (the previous page's `page.nextCursor`; see below), `offset` (**deprecated**, 0-10,000, never together with `cursor`). Sort: `ts_rank` desc when `q` present, else `created_at` desc; tiebreak `id` (T-30: cursor paging, `docs/201/T-30-cursor-pagination.md`).
+
+**Cursor paging (T-30).** A cursor is the sort key of the last row on the page, base64url JSON: `[created_at, id]`, or `[rank, created_at, id]` for a keyword search. `created_at` is Postgres-formatted text to the microsecond (a JS `Date` would cut it to milliseconds) and `rank` is `ts_rank`'s float4 as text. The next page is `WHERE (sort key) < (cursor)`, which for newest-first is answered from the `(created_at, id)` index, so a page costs the same however deep it is. The server fetches `limit + 1` rows to know whether a next page exists. **The key is carried in the cursor and never looked up**, so a cursor cannot be an existence oracle for a restricted question (SEC-04). A malformed cursor, a cursor of the wrong kind for the search, or `cursor` together with `offset` is a 400. Unknown category → 400; unknown value in a known category → 400.
 
 **Response shapes**
 ```jsonc
@@ -132,7 +134,7 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 { "items": [{ "id", "text", "answerNotes", "client": {"id","name"}|null,
               "tags": [{"category","value"}], "author": {"id","name"},
               "createdAt", "updatedAt" }],
-  "page": { "limit": 20, "offset": 0, "total": 0 } }
+  "page": { "limit": 20, "offset": 0, "total": 0, "nextCursor": null } }
 // error (identical body for invisible and nonexistent; no requestId in body)
 { "error": { "code": "NOT_FOUND", "message": "Question not found" } }
 // 409

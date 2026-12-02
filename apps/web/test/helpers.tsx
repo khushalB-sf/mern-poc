@@ -44,9 +44,9 @@ export const question = (over: Record<string, unknown> = {}) => ({
   updatedAt: '2026-01-02T10:00:00.000Z',
   ...over,
 });
-export const page = (items: unknown[], total = items.length) => ({
+export const page = (items: unknown[], total = items.length, nextCursor: string | null = null) => ({
   items,
-  page: { limit: 20, offset: 0, total },
+  page: { limit: 20, offset: 0, total, nextCursor },
 });
 
 /** Routes fetch("/api/...") by "METHOD /path" (query string ignored unless the key includes it). */

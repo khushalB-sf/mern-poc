@@ -42,7 +42,7 @@ File references use function names (line numbers drift). Paths are relative to `
 | **PostgreSQL**: tables, keys, relations, constraints, indexes | `prisma/schema.prisma` (11 models), hand-written SQL migrations; GIN full-text and trigram indexes | Yes |
 | **Prisma ORM**: schema, relations, migrations, CRUD, filtering, sorting, pagination, transactions | `prisma/schema.prisma`, `prisma/migrations/*`, `db/prisma.ts` (driver adapter, statement timeout); writes via Prisma inside `db.$transaction`; reads of the question table via tagged-template raw SQL | Yes |
 | **CRUD** | Questions, users, departments, tags, technologies: every one has create/read/update/soft-delete/restore | Yes |
-| **Pagination, sorting, filtering** | Questions: `limit`/`offset`, relevance or newest sort, filters (text, tags, department, status, mine). Admin lists: cursor (keyset) paging | Yes |
+| **Pagination, sorting, filtering** | Questions and admin lists: cursor (keyset) paging (`limit`, `cursor`, `nextCursor`), relevance or newest sort, filters (text, tags, department, status, mine). The old `offset` is deprecated | Yes |
 | **Validation** | Zod `strictObject` schemas next to each route; `http/validate.ts` runs them before any logic | Yes |
 | **Error handling** | `http/errors.ts`: one `AppError`, one `errorHandler`, stable JSON shape, safe 500s | Yes |
 | **Authentication** | JWT in httpOnly cookies, rotating refresh tokens, Argon2id passwords: `modules/auth/*` | Yes (own login, **not Azure Entra ID**) |
@@ -133,7 +133,7 @@ Relationships to be able to draw: user ─< grants >─ department ─< question
 Missing records follow one rule: a lookup returns `null`, the service throws `notFound()`, the error handler sends `404 {error:{code:"NOT_FOUND"}}`.
 
 ### Pagination, sorting, filtering
-- **Questions** (`GET /questions`): filters are all applied in the database `WHERE`: text (`websearch_to_tsquery`), tags (OR within a category, AND across categories), department, status, `mine=true`. Sort is relevance (`ts_rank`) when searching, otherwise newest first, always with `id` as a tiebreaker so pages are stable. `limit` is 1-50 (default 20); `offset` is capped at **10,000**: past that the API answers 400 and the UI says "narrow your search". The response carries `page: { limit, offset, total }`, with `total` from a second query with the same `WHERE`.
+- **Questions** (`GET /questions`): filters are all applied in the database `WHERE`: text (`websearch_to_tsquery`), tags (OR within a category, AND across categories), department, status, `mine=true`. Sort is relevance (`ts_rank`) when searching, otherwise newest first, always with `id` as a tiebreaker so pages are stable. `limit` is 1-50 (default 20). Paging is by **cursor** (T-30): the response carries `page.nextCursor`, the sort key of the page's last row, and the next request sends it back as `cursor`. The deprecated `offset` is still accepted (capped at 10,000), but never together with `cursor`. `total` comes from a second query with the same `WHERE` (without the cursor condition).
 - **Allowlisted fields**: sort fields are not client-chosen; the schema is a `strictObject`, so an unknown parameter is a 400, not silently ignored.
 - **Admin lists** (users, deleted questions, audit): **cursor (keyset) paging**: `nextCursor` encodes the last row's sort key, so deep pages stay fast (`http/cursor.ts`).
 - *Remember the path's rule*: nothing loads "everything" into memory; filtering, sorting and paging are in SQL.
@@ -213,7 +213,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 - **Web**: `QuestionListPage.tsx` + `components/FilterBar.tsx`. Filters live in the URL (`filters.ts`: `parseFilters`/`toSearchParams`), so a search is bookmarkable and Back works. The box waits 300 ms after typing. Filter dropdowns are keyboard-operable (arrows, Home/End, typeahead). Results come from React Query (`useQuestionSearch`), cached 30 s, previous results stay while the next load.
 - **API**: `GET /api/questions` (validation shown in Stage 03; `resolveTagGroups` turns `technology:react` into ids and rejects unknown tags with 400).
 - **Database**: one statement with `visible(actor)` + filters + ranking, plus a count with the same `WHERE`, plus a lookup of the tags of the returned rows. Reads only.
-- **Response**: `{ items: [...], page: { limit, offset, total } }`.
+- **Response**: `{ items: [...], page: { limit, offset, total, nextCursor } }` (`offset` is deprecated and 0 when paging by cursor; `nextCursor` is null on the last page).
 - **Tests**: `visibility.test.ts` (client restriction cannot be detected via search, filters, paging or id), `security.access.test.ts`, `security.input.test.ts` (injection payloads, tsquery operators, NUL), `filters.property.test.ts` (URL round trip), E2E "who sees what" (the word *zebrafish* is a MERN-only seeded question: only MERN-granted users find it).
 
 ### C4. Open a question and read its history
@@ -352,7 +352,7 @@ Not built. What exists that maps to the concepts: environment-based configuratio
 8. Where is validation, and why before authorization logic? *(Zod strict schemas in the route chain; bad input never reaches business code.)*
 9. How are errors shaped, and what does a client see on a bug? *(One `AppError`/`errorHandler`; a generic 500 with the detail only in the server log under the request id.)*
 10. Why Prisma for writes but raw SQL for reads here? *(Transactions and audit consistency vs. one composable `WHERE` for the visibility rule, full-text and trigram search.)*
-11. How do you page efficiently? *(Offset with a cap for relevance-ranked search; cursor paging for admin lists; everything in SQL.)*
+11. How do you page efficiently? *(Cursor (keyset) paging everywhere, in SQL: the cursor carries the last row's sort key, so a deep page costs the same as the first. Offset made page 500 of 10,000 read and sort every row, 16 ms against 0.2 ms; see `docs/perf.md`. The cursor holds the key itself and never looks a row up, so it cannot reveal a hidden question.)*
 12. Why soft delete, and how is restore safe? *(History/authorship stay valid; restore of a department revives exactly the technologies its delete archived.)*
 13. What stops an admin removing the last admin? *(A check inside the transaction.)*
 14. How do you know authorization is not skipped on a new route? *(The route manifest sweep fails the build.)*
@@ -367,6 +367,6 @@ Not built. What exists that maps to the concepts: environment-based configuratio
 - **Next.js path** (Route Handlers, Server Actions, tRPC): not used; this is the Express path.
 - **OpenTelemetry / correlation across services**: not built; there is a single service, a request id and Prometheus metrics.
 - **CI/CD**: a GitHub Actions workflow is written (`.github/workflows/ci.yml`) and each of its commands was run locally, but it has not yet run on GitHub.
-- Things that are real but limited: the question search pages by offset (capped), and sessions/rate limits are per-process unless `REDIS_URL` is set.
+- Things that are real but limited: a relevance-sorted search can repeat or miss a question that is edited while you page (its rank can change), there is no jumping to page N (you step with Previous and Next), and sessions/rate limits are per-process unless `REDIS_URL` is set.
 
 For the 201 path: concurrency (advisory/row locks, edit conflicts), transactions, repository pattern, observability and CI/CD are already started here and are the natural things to deepen.

@@ -172,7 +172,7 @@ export const FEATURES: Feature[] = [
         where: 'web · features/questions/hooks.ts, api.ts',
         code: {
           label: 'The request',
-          text: 'GET /api/questions?q=react+hooks&tags=technology:react&limit=20&offset=0',
+          text: 'GET /api/questions?q=react+hooks&tags=technology:react&limit=20',
         },
       },
       {
@@ -184,7 +184,7 @@ export const FEATURES: Feature[] = [
           SESSION,
           RATE,
           {
-            text: 'The query has the right shape: q up to 200 characters, limit 1 to 50, offset 0 to 10,000, and no unknown fields. Deeper than offset 10,000, the list asks you to narrow your search.',
+            text: 'The query has the right shape: q up to 200 characters, limit 1 to 50, an optional cursor (a malformed one is refused), and no unknown fields.',
             fail: '400 VALIDATION_ERROR',
           },
         ],
@@ -220,9 +220,10 @@ WHERE ( q.department_id IS NULL                      -- global, or
                    WHERE g.user_id = $you AND g.department_id = q.department_id) )
   AND <full-text match on text and notes>        -- only if you typed a search
   AND EXISTS (<has one of the chosen tags>)      -- one per tag category
-ORDER BY relevance, newest first
-LIMIT 20 OFFSET 0;
--- the same WHERE runs again as count(*) for the total`,
+  AND (relevance, created_at, id) < (<cursor>)   -- only on page 2 and later: after the last row you saw
+ORDER BY relevance, newest first, id             -- the id settles ties, so the order is always the same
+LIMIT 21;                                        -- one extra row tells us there is a next page
+-- the same WHERE (without the cursor line) runs again as count(*) for the total`,
         },
         rows: [
           {

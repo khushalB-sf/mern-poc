@@ -114,7 +114,7 @@ export function FilterBar({
           <input
             type="checkbox"
             checked={filters.mine}
-            onChange={() => onChange({ ...filters, mine: !filters.mine, page: 1 })}
+            onChange={() => onChange({ ...filters, mine: !filters.mine, cursor: '' })}
             className={INPUT}
           />
           My questions
@@ -135,7 +135,7 @@ export function FilterBar({
                   type="radio"
                   name="status-filter"
                   checked={filters.status === o.value}
-                  onChange={() => onChange({ ...filters, status: o.value, page: 1 })}
+                  onChange={() => onChange({ ...filters, status: o.value, cursor: '' })}
                   className={INPUT}
                 />
                 {o.label}
@@ -175,7 +175,7 @@ export function FilterBar({
                               allowed.has(t.slice('technology:'.length)),
                           )
                         : filters.tags,
-                      page: 1,
+                      cursor: '',
                     });
                   }}
                   className={INPUT}

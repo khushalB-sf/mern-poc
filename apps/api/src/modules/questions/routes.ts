@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Db } from '../../db/prisma.js';
+import { questionCursor } from '../../http/cursor.js';
 import { notFound } from '../../http/errors.js';
 import { perUserLimit } from '../../http/rateLimit.js';
 import { validateBody, validateParams, validateQuery } from '../../http/validate.js';
@@ -20,25 +21,35 @@ import {
 } from './service.js';
 
 // strictObject: unknown parameters are rejected rather than silently ignored.
-const searchSchema = z.strictObject({
-  q: z
-    .string()
-    .trim()
-    .max(200)
-    .optional()
-    .transform((v) => v || undefined),
-  tags: tagListParam.optional(),
-  clientId: z.uuid().optional(),
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
-  // Only your own questions. Anything but "true" is a 400, so the flag cannot be misread.
-  mine: z
-    .literal('true')
-    .transform(() => true)
-    .optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
-  // Offset paging gets slower the deeper it goes, and nobody reads 500 pages: refine the search instead.
-  offset: z.coerce.number().int().min(0).max(10_000).default(0),
-});
+const searchSchema = z
+  .strictObject({
+    q: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((v) => v || undefined),
+    tags: tagListParam.optional(),
+    clientId: z.uuid().optional(),
+    status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
+    // Only your own questions. Anything but "true" is a 400, so the flag cannot be misread.
+    mine: z
+      .literal('true')
+      .transform(() => true)
+      .optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    // Continue after the last row of the previous page (T-30). Prefer this: its cost does not depend on depth.
+    cursor: questionCursor.optional(),
+    // Deprecated: offset paging gets slower the deeper it goes (docs/perf.md), so it stays capped. No default here,
+    // so "offset was sent" is visible to the check below; the default of 0 is applied after it.
+    offset: z.coerce.number().int().min(0).max(10_000).optional(),
+  })
+  // They mean different things (a position vs a count to skip); guessing would hide a client bug.
+  .refine((o) => !(o.cursor !== undefined && o.offset !== undefined), {
+    message: 'Send either cursor or offset, not both',
+    path: ['cursor'],
+  })
+  .transform((o) => ({ ...o, offset: o.offset ?? 0 }));
 
 const idParams = z.object({ id: z.uuid() });
 
@@ -94,8 +105,8 @@ export function questionRoutes(db: Db, config: Config) {
   router.get('/', validateQuery(searchSchema), async (req, res) => {
     const f = res.locals.query as z.infer<typeof searchSchema>;
     const tagGroups = await resolveTagGroups(db, f.tags ?? []);
-    const { items, total } = await searchQuestions(db, req.user!, { ...f, tagGroups });
-    res.json({ items, page: { limit: f.limit, offset: f.offset, total } });
+    const { items, total, nextCursor } = await searchQuestions(db, req.user!, { ...f, tagGroups });
+    res.json({ items, page: { limit: f.limit, offset: f.offset, total, nextCursor } });
   });
 
   router.get('/:id', validateParams(idParams), async (req, res) => {

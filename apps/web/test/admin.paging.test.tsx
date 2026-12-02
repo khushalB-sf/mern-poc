@@ -1,7 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_OFFSET, PAGE_SIZE } from '../src/features/questions/filters';
 import { Pagination } from '../src/features/questions/components/Pagination';
 import { baseHandlers, mockApi, page, renderApp } from './helpers';
 
@@ -92,19 +91,67 @@ describe('deleted questions: load more', () => {
   });
 });
 
-describe('question list pagination stops where the API does', () => {
-  it('a result set deeper than the limit says so, and Next stops at the last reachable page', () => {
-    const onPage = vi.fn();
-    const lastReachable = Math.floor(MAX_OFFSET / PAGE_SIZE) + 1;
-    render(<Pagination page={lastReachable} pageSize={PAGE_SIZE} total={50_000} onPage={onPage} />);
-    expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
-    expect(screen.getByText(/Narrow your search to see the rest/)).toBeInTheDocument();
-    expect(screen.getByText(/of 50,000/)).toBeInTheDocument();
+describe('question list Pagination (cursor paging: step, never jump)', () => {
+  const props = {
+    page: 1 as number | undefined,
+    atFirst: true,
+    canGoBack: false,
+    hasNext: true,
+    onPrevious: () => {},
+    onFirst: () => {},
+    onNext: () => {},
+  };
+
+  it('first page with more after it: Previous disabled, Next enabled, says Page 1', () => {
+    render(<Pagination {...props} />);
+    expect(screen.getByRole('button', { name: /Previous/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Next/ })).toBeEnabled();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
   });
 
-  it('a normal result set is unchanged, with no warning', () => {
-    render(<Pagination page={1} pageSize={PAGE_SIZE} total={95} onPage={() => {}} />);
-    expect(screen.getByRole('button', { name: /Next/ })).toBeEnabled();
-    expect(screen.queryByText(/Narrow your search/)).toBeNull();
+  it('renders nothing when everything fits on the first page', () => {
+    const { container } = render(<Pagination {...props} hasNext={false} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('a middle page: both buttons work and report the click', async () => {
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    render(
+      <Pagination
+        {...props}
+        page={3}
+        atFirst={false}
+        canGoBack
+        onPrevious={onPrevious}
+        onNext={onNext}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+    expect([onPrevious.mock.calls.length, onNext.mock.calls.length]).toEqual([1, 1]);
+    expect(screen.getByText('Page 3')).toBeInTheDocument();
+  });
+
+  it('the last page: Next is disabled', () => {
+    render(<Pagination {...props} page={4} atFirst={false} canGoBack hasNext={false} />);
+    expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
+  });
+
+  it('opened cold (page unknown, nothing to go back to): First page, and no invented page number', async () => {
+    const onFirst = vi.fn();
+    render(
+      <Pagination
+        {...props}
+        page={undefined}
+        atFirst={false}
+        canGoBack={false}
+        onFirst={onFirst}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /Previous/ })).toBeNull();
+    expect(screen.queryByText(/Page \d/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'First page' }));
+    expect(onFirst).toHaveBeenCalledOnce();
   });
 });

@@ -2,7 +2,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_OFFSET,
   PAGE_SIZE,
   STATUSES,
   parseFilters,
@@ -18,7 +17,8 @@ const filters: fc.Arbitrary<Filters> = fc.record({
   clientId: fc.oneof(fc.constant(''), fc.uuid()),
   status: fc.constantFrom('', ...STATUSES),
   mine: fc.boolean(),
-  page: fc.integer({ min: 1, max: 500 }),
+  // Opaque to the browser: any URL-safe text, or '' for the first page.
+  cursor: fc.oneof(fc.constant(''), fc.stringMatching(/^[A-Za-z0-9_-]{1,60}$/)),
 });
 
 describe('filters <-> URL', () => {
@@ -35,20 +35,20 @@ describe('filters <-> URL', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 120 }), (raw) => {
         const f = parseFilters(new URLSearchParams(raw));
-        expect(Number.isInteger(f.page) && f.page >= 1).toBe(true);
+        expect(typeof f.cursor).toBe('string');
         expect(['', ...STATUSES]).toContain(f.status);
         expect(f.tags).toEqual([...f.tags].sort());
       }),
     );
   });
 
-  it('the API query pages by the page size and carries only what is set', () => {
+  it('the API query pages by the page size and the cursor, and carries only what is set', () => {
     fc.assert(
       fc.property(filters, (f) => {
         const q = new URLSearchParams(toApiQuery(f));
         expect(q.get('limit')).toBe(String(PAGE_SIZE));
-        expect(q.get('offset')).toBe(String((f.page - 1) * PAGE_SIZE));
-        expect(Number(q.get('offset'))).toBeLessThanOrEqual(MAX_OFFSET);
+        expect(q.has('offset')).toBe(false); // deprecated: never sent, so it can never clash with the cursor
+        expect(q.get('cursor')).toBe(f.cursor === '' ? null : f.cursor);
         expect(q.has('clientId')).toBe(f.clientId !== '');
         expect(q.has('status')).toBe(f.status !== '');
         expect(q.get('q')).toBe(f.q.trim() === '' ? null : f.q.trim());

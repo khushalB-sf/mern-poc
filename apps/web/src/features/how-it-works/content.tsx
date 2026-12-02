@@ -277,7 +277,9 @@ export const OPERATIONS: OperationFlow[] = [
           <>
             A strict schema checks the query string: <Code>q</Code> (the search text) up to 200
             characters, <Code>tags</Code>, <Code>clientId</Code>, <Code>limit</Code> 1 to 50, and{' '}
-            <Code>offset</Code> (how many rows to skip).
+            <Code>cursor</Code> (continue after the last question of the previous page). A cursor
+            that is malformed, or that belongs to a different kind of search, is refused. The older{' '}
+            <Code>offset</Code> still works but is deprecated, and sending both is refused.
           </>
         ),
         fail: '400 VALIDATION_ERROR',
@@ -316,8 +318,10 @@ export const OPERATIONS: OperationFlow[] = [
         title: 'Attach tags and respond',
         detail: (
           <>
-            Returns <Code>{'{ items, page: { limit, offset, total } }'}</Code>. A search that
-            matches only hidden questions looks the same as one that matches nothing.
+            Returns <Code>{'{ items, page: { limit, total, nextCursor } }'}</Code>.{' '}
+            <Code>nextCursor</Code> is what to send as <Code>cursor</Code> to get the next page, or
+            null on the last page. A search that matches only hidden questions looks the same as one
+            that matches nothing.
           </>
         ),
       },
