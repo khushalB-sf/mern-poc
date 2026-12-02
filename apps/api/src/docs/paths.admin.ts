@@ -1,4 +1,4 @@
-import { R, errorResponse, idParam, json, legacy, ref, secured, tagIdParam } from './common.js';
+import { R, errorResponse, idParam, json, ref, secured, tagIdParam } from './common.js';
 
 export const adminPaths = {
   '/admin/users': {
@@ -55,14 +55,6 @@ export const adminPaths = {
           in: 'query',
           required: false,
           description: 'Only people granted this department',
-          schema: { type: 'string', format: 'uuid' },
-        },
-        {
-          name: 'clientId',
-          in: 'query',
-          required: false,
-          deprecated: true,
-          description: 'Deprecated name of `departmentId`. Sending both is a 400.',
           schema: { type: 'string', format: 'uuid' },
         },
         {
@@ -156,7 +148,7 @@ export const adminPaths = {
       summary: 'Replace the departments a user may access (ADMIN)',
       security: secured,
       parameters: [idParam],
-      requestBody: { required: true, content: json(ref('UserClientsBody')) },
+      requestBody: { required: true, content: json(ref('UserDepartmentsBody')) },
       responses: {
         200: {
           description: 'Updated',
@@ -190,13 +182,13 @@ export const adminPaths = {
       tags: ['Admin'],
       summary: 'Add a department with an optional description (ADMIN)',
       security: secured,
-      requestBody: { required: true, content: json(ref('CreateClientBody')) },
+      requestBody: { required: true, content: json(ref('CreateDepartmentBody')) },
       responses: {
         201: {
           description: 'Created',
           content: json({
             type: 'object',
-            properties: { department: ref('Department'), client: legacy(ref('Department')) },
+            properties: { department: ref('Department') },
           }),
         },
         400: R[400],
@@ -216,13 +208,13 @@ export const adminPaths = {
       summary: "Edit a department's name or description (ADMIN)",
       security: secured,
       parameters: [idParam],
-      requestBody: { required: true, content: json(ref('UpdateClientBody')) },
+      requestBody: { required: true, content: json(ref('UpdateDepartmentBody')) },
       responses: {
         200: {
           description: 'Updated (or unchanged)',
           content: json({
             type: 'object',
-            properties: { department: ref('Department'), client: legacy(ref('Department')) },
+            properties: { department: ref('Department') },
           }),
         },
         400: R[400],
@@ -293,7 +285,7 @@ export const adminPaths = {
           description: 'Restored',
           content: json({
             type: 'object',
-            properties: { department: ref('Department'), client: legacy(ref('Department')) },
+            properties: { department: ref('Department') },
           }),
         },
         400: R[400],

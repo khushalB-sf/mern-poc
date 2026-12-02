@@ -1,7 +1,6 @@
 import { adminPaths } from './paths.admin.js';
 import { paths } from './paths.js';
 import { schemas } from './schemas.js';
-import { withLegacyPaths } from './legacy.js';
 
 export function buildOpenApi() {
   return {
@@ -10,7 +9,7 @@ export function buildOpenApi() {
       title: 'Interview Question Bank API',
       version: '0.1.0',
       description: [
-        'Shared question bank with department-restricted visibility and a review workflow. (A department used to be called a "client"; those field and path names still work but are deprecated: see the `Deprecation` response header.)',
+        'Shared question bank with department-restricted visibility and a review workflow.',
         '',
         '**Authenticating in this page:** call `POST /auth/login` below with "Try it out". The server sets two httpOnly cookies (`access_token`, `refresh_token`); the browser then sends them automatically on every later "Try it out" call. Tokens never appear in response bodies. Use `POST /auth/logout` to end the session.',
         '',
@@ -40,6 +39,6 @@ export function buildOpenApi() {
       },
       schemas,
     },
-    paths: withLegacyPaths({ ...paths, ...adminPaths }),
+    paths: { ...paths, ...adminPaths },
   };
 }

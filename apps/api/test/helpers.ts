@@ -136,9 +136,12 @@ export async function buildWorld(db: Db) {
     }
   }
   // Acme offers React and Node.js, Globex only React (Node.js is shared, React is not exclusive to Acme).
-  const link = (client: { id: string }, ...values: string[]) =>
+  const link = (department: { id: string }, ...values: string[]) =>
     db.departmentTag.createMany({
-      data: values.map((v) => ({ departmentId: client.id, tagId: tags.get(`technology:${v}`)! })),
+      data: values.map((v) => ({
+        departmentId: department.id,
+        tagId: tags.get(`technology:${v}`)!,
+      })),
     });
   await link(acme, 'react', 'nodejs');
   await link(globex, 'react');
@@ -154,7 +157,7 @@ export async function addQuestion(
     text: string;
     notes?: string;
     authorId: string;
-    clientId?: string | null;
+    departmentId?: string | null;
     tags?: string[];
     /** Defaults to APPROVED so visibility tests are not silently filtered by the review workflow. */
     status?: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -165,7 +168,7 @@ export async function addQuestion(
       text: q.text,
       answerNotes: q.notes ?? '',
       authorId: q.authorId,
-      departmentId: q.clientId ?? null,
+      departmentId: q.departmentId ?? null,
       status: q.status ?? 'APPROVED',
       tags: { create: (q.tags ?? []).map((t) => ({ tagId: world.tags.get(t)! })) },
     },
@@ -188,7 +191,6 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['post', '/api/auth/logout'],
   ['get', '/api/auth/me'],
   ['get', '/api/tags'],
-  ['get', '/api/clients'],
   ['get', '/api/departments'],
   ['get', '/api/questions'],
   ['get', '/api/questions/summary'],
@@ -205,19 +207,12 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['patch', `/api/admin/users/${UUID}`],
   ['delete', `/api/admin/users/${UUID}`],
   ['post', `/api/admin/users/${UUID}/restore`],
-  ['put', `/api/admin/users/${UUID}/clients`],
   ['put', `/api/admin/users/${UUID}/departments`],
-  ['get', '/api/admin/clients'],
   ['get', '/api/admin/departments'],
-  ['post', '/api/admin/clients'],
   ['post', '/api/admin/departments'],
-  ['patch', `/api/admin/clients/${UUID}`],
   ['patch', `/api/admin/departments/${UUID}`],
-  ['delete', `/api/admin/clients/${UUID}`],
   ['delete', `/api/admin/departments/${UUID}`],
-  ['get', `/api/admin/clients/${UUID}/impact`],
   ['get', `/api/admin/departments/${UUID}/impact`],
-  ['post', `/api/admin/clients/${UUID}/restore`],
   ['post', `/api/admin/departments/${UUID}/restore`],
   ['get', '/api/admin/deleted-questions'],
   ['get', '/api/admin/tag-categories'],
@@ -228,13 +223,9 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['get', '/api/admin/audit'],
   ['get', '/api/admin/audit/export'],
   ['post', `/api/admin/questions/${UUID}/restore`],
-  ['get', `/api/admin/clients/${UUID}/technologies`],
   ['get', `/api/admin/departments/${UUID}/technologies`],
-  ['post', `/api/admin/clients/${UUID}/technologies`],
   ['post', `/api/admin/departments/${UUID}/technologies`],
-  ['delete', `/api/admin/clients/${UUID}/technologies/${UUID}`],
   ['delete', `/api/admin/departments/${UUID}/technologies/${UUID}`],
-  ['post', `/api/admin/clients/${UUID}/technologies/${UUID}/restore`],
   ['post', `/api/admin/departments/${UUID}/technologies/${UUID}/restore`],
   ['patch', `/api/admin/technologies/${UUID}`],
   ['get', '/api/admin/technologies/other'],

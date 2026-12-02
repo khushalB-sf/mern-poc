@@ -34,9 +34,9 @@ describe('admin gate', () => {
   const routes: ['get' | 'post' | 'patch' | 'put', string, object][] = [
     ['get', '/users', {}],
     ['patch', `/users/${UUID}`, { role: 'AUTHOR' }],
-    ['put', `/users/${UUID}/clients`, { clientIds: [] }],
-    ['get', '/clients', {}],
-    ['post', '/clients', { name: 'Nope' }],
+    ['put', `/users/${UUID}/departments`, { departmentIds: [] }],
+    ['get', '/departments', {}],
+    ['post', '/departments', { name: 'Nope' }],
   ];
   it.each(routes)('%s %s is ADMIN-only', async (method, path, body) => {
     for (const u of [world.users.plain, world.users.authorA, world.users.reviewer]) {
@@ -59,7 +59,7 @@ describe('users', () => {
     expect(res.status).toBe(200);
     expect(res.body.items).toHaveLength(Object.keys(world.users).length);
     const acme = res.body.items.find((u: { email: string }) => u.email === 'authoracme@test.dev');
-    expect(acme).toMatchObject({ role: 'AUTHOR', active: true, clients: [{ name: 'Acme' }] });
+    expect(acme).toMatchObject({ role: 'AUTHOR', active: true, departments: [{ name: 'Acme' }] });
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|password_hash|argon2/i);
   });
 
@@ -121,11 +121,11 @@ describe('users', () => {
 
   it('replaces department grants and audits what was added and removed', async () => {
     const u = world.users.plainAcme; // starts with Acme
-    const res = await call(admin(), 'put', `/users/${u.id}/clients`, {
-      clientIds: [world.globex.id],
+    const res = await call(admin(), 'put', `/users/${u.id}/departments`, {
+      departmentIds: [world.globex.id],
     });
     expect(res.status).toBe(200);
-    expect(res.body.user.clients).toEqual([{ id: world.globex.id, name: 'Globex' }]);
+    expect(res.body.user.departments).toEqual([{ id: world.globex.id, name: 'Globex' }]);
     const [event] = await db.auditEvent.findMany({ where: { type: 'USER_CLIENTS_CHANGED' } });
     expect(event!.payload).toEqual({
       userId: u.id,
@@ -137,7 +137,7 @@ describe('users', () => {
     await addQuestion(db, world, {
       text: 'globex only zzglobex',
       authorId: world.users.authorGlobex.id,
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
     });
     const seen = await request(app).get('/api/questions?q=zzglobex').set('Cookie', as(u));
     expect(seen.body.page.total).toBe(1);
@@ -145,16 +145,16 @@ describe('users', () => {
 
   it('an unchanged grant set records nothing; duplicates in the request are ignored', async () => {
     const u = world.users.plainAcme;
-    await call(admin(), 'put', `/users/${u.id}/clients`, {
-      clientIds: [world.acme.id, world.acme.id],
+    await call(admin(), 'put', `/users/${u.id}/departments`, {
+      departmentIds: [world.acme.id, world.acme.id],
     });
     expect(await db.auditEvent.count()).toBe(0);
   });
 
   it('refuses an unknown department and changes nothing', async () => {
     const u = world.users.plainAcme;
-    const res = await call(admin(), 'put', `/users/${u.id}/clients`, {
-      clientIds: [world.globex.id, UUID],
+    const res = await call(admin(), 'put', `/users/${u.id}/departments`, {
+      departmentIds: [world.globex.id, UUID],
     });
     expect(res.status).toBe(400);
     expect(await db.departmentGrant.count({ where: { userId: u.id } })).toBe(1);
@@ -163,12 +163,12 @@ describe('users', () => {
 
 describe('departments', () => {
   it('adds a department, audits it, and rejects a duplicate name with 409', async () => {
-    const res = await call(admin(), 'post', '/clients', { name: '  Initech  ' });
+    const res = await call(admin(), 'post', '/departments', { name: '  Initech  ' });
     expect(res.status).toBe(201);
-    expect(res.body.client).toMatchObject({ name: 'Initech', userCount: 0 });
+    expect(res.body.department).toMatchObject({ name: 'Initech', userCount: 0 });
     expect(await db.auditEvent.count({ where: { type: 'CLIENT_CREATED' } })).toBe(1);
 
-    const dup = await call(admin(), 'post', '/clients', { name: 'Initech' });
+    const dup = await call(admin(), 'post', '/departments', { name: 'Initech' });
     expect(dup.status).toBe(409);
     expect(dup.body.error.code).toBe('DEPARTMENT_EXISTS');
     expect(await db.department.count({ where: { name: 'Initech' } })).toBe(1);
@@ -179,11 +179,11 @@ describe('departments', () => {
     ['too long', { name: 'x'.repeat(101) }],
     ['extra field', { name: 'A', id: 'x' }],
   ])('SEC-01: %s name is a 400', async (_n, body) => {
-    expect((await call(admin(), 'post', '/clients', body)).status).toBe(400);
+    expect((await call(admin(), 'post', '/departments', body)).status).toBe(400);
   });
 
   it('lists departments with how many users hold them', async () => {
-    const res = await call(admin(), 'get', '/clients');
+    const res = await call(admin(), 'get', '/departments');
     expect(res.body.items).toEqual([
       expect.objectContaining({ name: 'Acme', userCount: 3 }), // plainAcme, authorAcme, reviewer
       expect.objectContaining({ name: 'Globex', userCount: 1 }),
@@ -191,25 +191,27 @@ describe('departments', () => {
   });
 
   it('a new department is usable: grant it, and the user can then write into it', async () => {
-    const { body } = await call(admin(), 'post', '/clients', { name: 'Initech' });
+    const { body } = await call(admin(), 'post', '/departments', { name: 'Initech' });
     const author = world.users.authorA;
     const denied = await request(app)
       .post('/api/questions')
       .set('Cookie', as(author))
-      .send({ text: 'Initech only', clientId: body.client.id });
+      .send({ text: 'Initech only', departmentId: body.department.id });
     expect(denied.status).toBe(404); // not granted yet
-    await call(admin(), 'put', `/users/${author.id}/clients`, { clientIds: [body.client.id] });
+    await call(admin(), 'put', `/users/${author.id}/departments`, {
+      departmentIds: [body.department.id],
+    });
     const ok = await request(app)
       .post('/api/questions')
       .set('Cookie', as(author))
-      .send({ text: 'Initech only', clientId: body.client.id });
+      .send({ text: 'Initech only', departmentId: body.department.id });
     expect(ok.status).toBe(201);
   });
 
-  it('GET /clients lists every department for an admin, only granted ones for everyone else', async () => {
+  it('GET /departments lists every department for an admin, only granted ones for everyone else', async () => {
     const names = async (u: { id: string }) =>
       (
-        (await request(app).get('/api/clients').set('Cookie', as(u))).body.items as {
+        (await request(app).get('/api/departments').set('Cookie', as(u))).body.items as {
           name: string;
         }[]
       ).map((c) => c.name);

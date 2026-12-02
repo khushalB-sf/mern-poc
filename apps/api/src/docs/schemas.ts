@@ -1,10 +1,10 @@
 import {
-  createClientSchema,
+  createDepartmentSchema,
   createUserSchema,
   technologyBody,
-  updateClientSchema,
+  updateDepartmentSchema,
   updateUserSchema,
-  userClientsSchema,
+  userDepartmentsSchema,
 } from '../modules/admin/routes.js';
 import { loginSchema } from '../modules/auth/routes.js';
 import { markReadSchema } from '../modules/notifications/routes.js';
@@ -42,12 +42,6 @@ export const schemas = {
       role: { enum: ['USER', 'AUTHOR', 'REVIEWER', 'ADMIN'] },
       active: { type: 'boolean' },
       departments: { type: 'array', items: ref('NamedRef') },
-      clients: {
-        type: 'array',
-        items: ref('NamedRef'),
-        deprecated: true,
-        description: 'Deprecated name of `departments`',
-      },
     },
   },
   ManagedTechnology: {
@@ -174,17 +168,6 @@ export const schemas = {
           },
         ],
       },
-      client: {
-        deprecated: true,
-        description: 'Deprecated name of `department` (same value)',
-        oneOf: [
-          { type: 'null' },
-          {
-            type: 'object',
-            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } },
-          },
-        ],
-      },
       tags: { type: 'array', items: ref('TagRef') },
       author: {
         type: 'object',
@@ -292,9 +275,9 @@ export const schemas = {
   ReviewBody: bodySchema(reviewSchema),
   CreateUserBody: bodySchema(createUserSchema),
   UpdateUserBody: bodySchema(updateUserSchema),
-  UserClientsBody: bodySchema(userClientsSchema),
-  CreateClientBody: bodySchema(createClientSchema),
-  UpdateClientBody: bodySchema(updateClientSchema),
+  UserDepartmentsBody: bodySchema(userDepartmentsSchema),
+  CreateDepartmentBody: bodySchema(createDepartmentSchema),
+  UpdateDepartmentBody: bodySchema(updateDepartmentSchema),
   TechnologyBody: bodySchema(technologyBody),
   MarkReadBody: bodySchema(markReadSchema),
 };

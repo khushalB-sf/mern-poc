@@ -36,7 +36,6 @@ const toAdminUser = (u: UserRow) => {
     role: u.role,
     active: u.active,
     departments,
-    clients: departments, // legacy alias (T-32)
   };
 };
 

@@ -119,12 +119,12 @@ describe('editing a question into a duplicate', () => {
     await addQuestion(db, world, {
       text: TEXT,
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
     });
     const mine = await addQuestion(db, world, {
       text: 'Something else entirely about queues',
       authorId: world.users.authorGlobex.id,
-      clientId: world.globex.id,
+      departmentId: world.globex.id,
     });
     const res = await patch(world.users.authorGlobex, mine.id, { text: TEXT });
     expect(res.status).toBe(200); // the Acme question is invisible to them, so it is not compared

@@ -52,10 +52,3 @@ export const tagIdParam = {
   schema: { type: 'string', format: 'uuid' },
 };
 export const secured = [{ cookieAuth: [] }];
-
-/** Marks a schema as the deprecated spelling of a renamed field (T-32). Removed with the old names. */
-export const legacy = (schema: object) => ({
-  ...schema,
-  deprecated: true,
-  description: 'Deprecated name of `department` (same value)',
-});

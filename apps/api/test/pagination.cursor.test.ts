@@ -116,7 +116,7 @@ beforeAll(async () => {
     await addQuestion(db, world, {
       text: 'Acme only: how does the zebrafish pipeline deploy?',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       tags: ['technology:nodejs', 'seniority:senior'],
     })
   ).id;

@@ -78,8 +78,8 @@ describe('C2 query-string parameters', () => {
     'offset=-1',
     'offset=10001',
     'offset=1.5',
-    'clientId=not-a-uuid',
-    'clientId[]=x',
+    'departmentId=not-a-uuid',
+    'departmentId[]=x',
     'client=anything', // the old name is not accepted
     'q=a&q=b',
     'status=APPROVED&status=PENDING',
@@ -174,14 +174,14 @@ describe('C3 request bodies', () => {
       { ...base, password: 'short' },
       { ...base, password: 'p'.repeat(201) },
       { ...base, role: 'SUPERUSER' },
-      { ...base, clientIds: ['not-a-uuid'] },
-      { ...base, clientIds: Array(101).fill('11111111-1111-4111-8111-111111111111') },
+      { ...base, departmentIds: ['not-a-uuid'] },
+      { ...base, departmentIds: Array(101).fill('11111111-1111-4111-8111-111111111111') },
     ]) {
       expect((await admin('/api/admin/users', bad)).status, JSON.stringify(bad)).toBe(400);
     }
     for (const label of ['', ' ', '+++', 'l'.repeat(51)]) {
       expect(
-        (await admin(`/api/admin/clients/${world.acme.id}/technologies`, { label })).status,
+        (await admin(`/api/admin/departments/${world.acme.id}/technologies`, { label })).status,
       ).toBe(400);
     }
   });

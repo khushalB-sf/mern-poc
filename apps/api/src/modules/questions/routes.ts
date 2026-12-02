@@ -4,7 +4,6 @@ import type { Config } from '../../config/env.js';
 import type { Db } from '../../db/prisma.js';
 import { questionCursor } from '../../http/cursor.js';
 import { notFound } from '../../http/errors.js';
-import { BOTH_ID_MESSAGE, notBothId, toDepartmentId } from '../../http/legacyNames.js';
 import { perUserLimit } from '../../http/rateLimit.js';
 import { validateBody, validateParams, validateQuery } from '../../http/validate.js';
 import { requireAuth, requireRole } from '../auth/middleware.js';
@@ -32,8 +31,6 @@ const searchSchema = z
       .transform((v) => v || undefined),
     tags: tagListParam.optional(),
     departmentId: z.uuid().optional(),
-    // Deprecated name of departmentId (T-32): accepted until the removal commit.
-    clientId: z.uuid().optional(),
     status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
     // Only your own questions. Anything but "true" is a 400, so the flag cannot be misread.
     mine: z
@@ -52,8 +49,7 @@ const searchSchema = z
     message: 'Send either cursor or offset, not both',
     path: ['cursor'],
   })
-  .refine(notBothId, { message: BOTH_ID_MESSAGE, path: ['departmentId'] })
-  .transform((o) => ({ ...toDepartmentId(o), offset: o.offset ?? 0 }));
+  .transform((o) => ({ ...o, offset: o.offset ?? 0 }));
 
 const idParams = z.object({ id: z.uuid() });
 
@@ -61,18 +57,13 @@ const text = z.string().trim().min(1).max(1000);
 const answerNotes = z.string().max(10_000);
 const tags = z.array(tagString).max(30);
 
-export const createSchema = z
-  .strictObject({
-    text,
-    answerNotes: answerNotes.default(''),
-    departmentId: z.uuid().optional(),
-    // Deprecated name of departmentId (T-32): accepted until the removal commit.
-    clientId: z.uuid().optional(),
-    tags: tags.default([]),
-    confirmNotDuplicate: z.boolean().default(false),
-  })
-  .refine(notBothId, { message: BOTH_ID_MESSAGE, path: ['departmentId'] })
-  .transform(toDepartmentId);
+export const createSchema = z.strictObject({
+  text,
+  answerNotes: answerNotes.default(''),
+  departmentId: z.uuid().optional(),
+  tags: tags.default([]),
+  confirmNotDuplicate: z.boolean().default(false),
+});
 
 // No departmentId here on purpose: a question's department is fixed at creation (IMP-05).
 export const patchSchema = z

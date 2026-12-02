@@ -124,7 +124,7 @@ describe('SEC-02: there is no anonymous path', () => {
     for (const [method, path] of [
       ['get', '/api/auth/me'],
       ['get', '/api/tags'],
-      ['get', '/api/clients'],
+      ['get', '/api/departments'],
       ['get', '/api/questions'],
     ] as const) {
       expect((await request(app)[method](path).set('Cookie', cookie)).status).toBe(200);

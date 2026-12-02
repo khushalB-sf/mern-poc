@@ -14,7 +14,6 @@ import { questionRoutes } from '../modules/questions/routes.js';
 import { tagRoutes } from '../modules/tags/routes.js';
 import { docsRoutes } from '../docs/routes.js';
 import { originCheck } from './csrf.js';
-import { deprecatedNames } from './legacyNames.js';
 import { createMetrics, recordBase } from './metrics.js';
 import { perUserLimit, restartLimiterNumbering } from './rateLimit.js';
 import { rejectNul } from './nul.js';
@@ -69,7 +68,6 @@ export function createApp({ config, logger, db }: AppDeps): Express {
 
   const api = express.Router();
   api.use(recordBase);
-  api.use(deprecatedNames((name) => metrics.deprecatedNames.inc({ name })));
   // Liveness: the process answers. Readiness (and the original /health): it can also reach the database.
   api.get('/health/live', (_req, res) => {
     res.json({ status: 'ok' });
@@ -91,10 +89,7 @@ export function createApp({ config, logger, db }: AppDeps): Express {
   // One allowance per signed-in user for everything that is not the questions API (which has its own).
   const otherLimit = perUserLimit(config.RATE_LIMIT_OTHER_PER_MIN);
   api.use('/tags', recordBase, tagRoutes(db, config, otherLimit));
-  // `/clients` is the deprecated name of `/departments` (T-32). The SAME limiter instance serves both paths, so
-  // alternating between them cannot double a user's allowance.
-  for (const path of ['/departments', '/clients'])
-    api.use(path, recordBase, departmentRoutes(db, config, otherLimit));
+  api.use('/departments', recordBase, departmentRoutes(db, config, otherLimit));
   api.use('/notifications', recordBase, notificationRoutes(db, config, otherLimit));
   api.use('/admin', recordBase, adminRoutes(db, config, otherLimit));
   app.use('/api', api);

@@ -9,19 +9,6 @@ async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
-// T-32: the API says `Deprecation: true` on any response to a request that used an old name (/clients, clientId, ...).
-// Every journey records those, so this suite is the proof the web app is off the old names (a text search cannot prove it).
-const deprecatedCalls: string[] = [];
-test.beforeEach(({ page }) => {
-  deprecatedCalls.length = 0;
-  page.on('response', (r) => {
-    if (r.headers()['deprecation']) deprecatedCalls.push(`${r.request().method()} ${r.url()}`);
-  });
-});
-test.afterEach(() => {
-  expect(deprecatedCalls, 'the web app called the API with a deprecated name').toEqual([]);
-});
-
 const signedIn = (page: Page) =>
   expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 const search = async (page: Page, text: string) => {

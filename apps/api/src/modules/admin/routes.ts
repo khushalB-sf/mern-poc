@@ -3,14 +3,6 @@ import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Db } from '../../db/prisma.js';
 import { stringIdCursor } from '../../http/cursor.js';
-import {
-  BOTH_ID_MESSAGE,
-  BOTH_IDS_MESSAGE,
-  notBothId,
-  notBothIds,
-  toDepartmentId,
-  toDepartmentIds,
-} from '../../http/legacyNames.js';
 import { validateBody, validateParams, validateQuery } from '../../http/validate.js';
 import { recordBase } from '../../http/metrics.js';
 import { auditRoutes } from './audit.js';
@@ -49,26 +41,21 @@ import {
 const idParams = z.object({ id: z.uuid() });
 const slugParams = z.object({ slug: z.string().regex(/^[a-z0-9-]{1,40}$/) });
 
-const userListQuery = z
-  .strictObject({
-    deleted: z
-      .literal('true')
-      .transform(() => true)
-      .optional(),
-    q: z.string().trim().max(100).optional(),
-    role: z.enum(['USER', 'AUTHOR', 'REVIEWER', 'ADMIN']).optional(),
-    active: z
-      .enum(['true', 'false'])
-      .transform((v) => v === 'true')
-      .optional(),
-    departmentId: z.uuid().optional(),
-    // Deprecated name of departmentId (T-32): accepted until the removal commit.
-    clientId: z.uuid().optional(),
-    limit: z.coerce.number().int().min(1).max(100).default(50),
-    cursor: stringIdCursor.optional(),
-  })
-  .refine(notBothId, { message: BOTH_ID_MESSAGE, path: ['departmentId'] })
-  .transform(toDepartmentId);
+const userListQuery = z.strictObject({
+  deleted: z
+    .literal('true')
+    .transform(() => true)
+    .optional(),
+  q: z.string().trim().max(100).optional(),
+  role: z.enum(['USER', 'AUTHOR', 'REVIEWER', 'ADMIN']).optional(),
+  active: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  departmentId: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: stringIdCursor.optional(),
+});
 const deletedQuestionsQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: stringIdCursor.optional(),
@@ -86,21 +73,13 @@ const description = z
   .nullable()
   .transform((v) => v || null); // blank clears it
 
-export const createUserSchema = z
-  .strictObject({
-    email,
-    name,
-    password,
-    role,
-    departmentIds: z.array(z.uuid()).max(100).optional(),
-    // Deprecated name of departmentIds (T-32): accepted until the removal commit.
-    clientIds: z.array(z.uuid()).max(100).optional(),
-  })
-  .refine(notBothIds, { message: BOTH_IDS_MESSAGE, path: ['departmentIds'] })
-  .transform((o) => {
-    const n = toDepartmentIds(o);
-    return { ...n, departmentIds: n.departmentIds ?? [] };
-  });
+export const createUserSchema = z.strictObject({
+  email,
+  name,
+  password,
+  role,
+  departmentIds: z.array(z.uuid()).max(100).default([]),
+});
 export const updateUserSchema = z
   .strictObject({
     name: name.optional(),
@@ -110,43 +89,16 @@ export const updateUserSchema = z
     password: password.optional(),
   })
   .refine((o) => Object.keys(o).length > 0, 'At least one field is required');
-export const userClientsSchema = z
-  .strictObject({
-    departmentIds: z.array(z.uuid()).max(100).optional(),
-    // Deprecated name of departmentIds (T-32): accepted until the removal commit.
-    clientIds: z.array(z.uuid()).max(100).optional(),
-  })
-  .refine(notBothIds, { message: BOTH_IDS_MESSAGE, path: ['departmentIds'] })
-  .refine((o) => o.departmentIds !== undefined || o.clientIds !== undefined, {
-    message: 'departmentIds is required',
-    path: ['departmentIds'],
-  })
-  .transform((o) => ({ departmentIds: toDepartmentIds(o).departmentIds ?? [] }));
+export const userDepartmentsSchema = z.strictObject({ departmentIds: z.array(z.uuid()).max(100) });
 export const technologyBody = z.strictObject({ label: z.string().trim().min(1).max(50) });
-export const createClientSchema = z.strictObject({ name, description: description.optional() });
-export const updateClientSchema = z
+export const createDepartmentSchema = z.strictObject({ name, description: description.optional() });
+export const updateDepartmentSchema = z
   .strictObject({ name: name.optional(), description: description.optional() })
   .refine((o) => Object.keys(o).length > 0, 'At least one field is required');
 
 /** Everything here is ADMIN-only; the gate is applied to the whole router before any validator runs. */
 export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
   const router = Router();
-  // T-32: `/clients…` is the deprecated spelling of `/departments…`. Each pair is registered as TWO routes sharing one
-  // handler chain (not one route with two paths), so the route manifest and the security sweeps cover both spellings.
-  type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
-  const both =
-    (method: Method) =>
-    ([oldPath, newPath]: [string, string], ...handlers: RequestHandler[]) => {
-      router[method](newPath, ...handlers);
-      router[method](oldPath, ...handlers);
-    };
-  const dual = {
-    get: both('get'),
-    post: both('post'),
-    put: both('put'),
-    patch: both('patch'),
-    delete: both('delete'),
-  };
   router.use(requireAuth(db, config), limit, requireRole('ADMIN'));
 
   router.get('/users', validateQuery(userListQuery), async (_req, res) => {
@@ -178,10 +130,10 @@ export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
     res.status(204).end();
   });
 
-  dual.put(
-    ['/users/:id/clients', '/users/:id/departments'],
+  router.put(
+    '/users/:id/departments',
     validateParams(idParams),
-    validateBody(userClientsSchema),
+    validateBody(userDepartmentsSchema),
     async (req, res) => {
       const { id } = res.locals.params as z.infer<typeof idParams>;
       res.json({
@@ -190,46 +142,38 @@ export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
     },
   );
 
-  dual.get(['/clients', '/departments'], async (req, res) => {
+  router.get('/departments', async (req, res) => {
     res.json({ items: await listDepartments(db, { deleted: req.query.deleted === 'true' }) });
   });
 
-  dual.get(
-    ['/clients/:id/impact', '/departments/:id/impact'],
-    validateParams(idParams),
-    async (_req, res) => {
-      const { id } = res.locals.params as z.infer<typeof idParams>;
-      res.json(await getDepartmentImpact(db, id));
-    },
-  );
-
-  dual.post(
-    ['/clients/:id/restore', '/departments/:id/restore'],
-    validateParams(idParams),
-    async (req, res) => {
-      const { id } = res.locals.params as z.infer<typeof idParams>;
-      const department = await restoreDepartment(db, req.log, req.user!, id);
-      res.json({ department, client: department });
-    },
-  );
-
-  dual.post(['/clients', '/departments'], validateBody(createClientSchema), async (req, res) => {
-    const department = await createDepartment(db, req.log, req.user!, req.body);
-    res.status(201).json({ department, client: department });
+  router.get('/departments/:id/impact', validateParams(idParams), async (_req, res) => {
+    const { id } = res.locals.params as z.infer<typeof idParams>;
+    res.json(await getDepartmentImpact(db, id));
   });
 
-  dual.patch(
-    ['/clients/:id', '/departments/:id'],
+  router.post('/departments/:id/restore', validateParams(idParams), async (req, res) => {
+    const { id } = res.locals.params as z.infer<typeof idParams>;
+    const department = await restoreDepartment(db, req.log, req.user!, id);
+    res.json({ department });
+  });
+
+  router.post('/departments', validateBody(createDepartmentSchema), async (req, res) => {
+    const department = await createDepartment(db, req.log, req.user!, req.body);
+    res.status(201).json({ department });
+  });
+
+  router.patch(
+    '/departments/:id',
     validateParams(idParams),
-    validateBody(updateClientSchema),
+    validateBody(updateDepartmentSchema),
     async (req, res) => {
       const { id } = res.locals.params as z.infer<typeof idParams>;
       const department = await updateDepartment(db, req.log, req.user!, id, req.body);
-      res.json({ department, client: department });
+      res.json({ department });
     },
   );
 
-  dual.delete(['/clients/:id', '/departments/:id'], validateParams(idParams), async (req, res) => {
+  router.delete('/departments/:id', validateParams(idParams), async (req, res) => {
     const { id } = res.locals.params as z.infer<typeof idParams>;
     await deleteDepartment(db, req.log, req.user!, id);
     res.status(204).end();
@@ -304,17 +248,13 @@ export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
 
   const clientTagParams = z.object({ id: z.uuid(), tagId: z.uuid() });
 
-  dual.get(
-    ['/clients/:id/technologies', '/departments/:id/technologies'],
-    validateParams(idParams),
-    async (_req, res) => {
-      const { id } = res.locals.params as z.infer<typeof idParams>;
-      res.json(await listDepartmentTechnologies(db, id));
-    },
-  );
+  router.get('/departments/:id/technologies', validateParams(idParams), async (_req, res) => {
+    const { id } = res.locals.params as z.infer<typeof idParams>;
+    res.json(await listDepartmentTechnologies(db, id));
+  });
 
-  dual.post(
-    ['/clients/:id/technologies', '/departments/:id/technologies'],
+  router.post(
+    '/departments/:id/technologies',
     validateParams(idParams),
     validateBody(technologyBody),
     async (req, res) => {
@@ -325,8 +265,8 @@ export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
     },
   );
 
-  dual.delete(
-    ['/clients/:id/technologies/:tagId', '/departments/:id/technologies/:tagId'],
+  router.delete(
+    '/departments/:id/technologies/:tagId',
     validateParams(clientTagParams),
     async (req, res) => {
       const { id, tagId } = res.locals.params as z.infer<typeof clientTagParams>;
@@ -335,8 +275,8 @@ export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
     },
   );
 
-  dual.post(
-    ['/clients/:id/technologies/:tagId/restore', '/departments/:id/technologies/:tagId/restore'],
+  router.post(
+    '/departments/:id/technologies/:tagId/restore',
     validateParams(clientTagParams),
     async (req, res) => {
       const { id, tagId } = res.locals.params as z.infer<typeof clientTagParams>;

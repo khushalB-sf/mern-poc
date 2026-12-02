@@ -37,8 +37,6 @@ export interface QuestionView {
   text: string;
   answerNotes: string;
   department: { id: string; name: string } | null;
-  /** @deprecated legacy name of `department` (T-32): same value, removed in the contract commit. */
-  client: { id: string; name: string } | null;
   tags: { category: string; value: string }[];
   author: { id: string; name: string };
   status: QuestionStatus;
@@ -135,7 +133,6 @@ async function withTags(db: Queryable, rows: Row[]): Promise<QuestionView[]> {
       text: r.text,
       answerNotes: r.answerNotes,
       department,
-      client: department, // legacy alias
       tags: byQuestion.get(r.id) ?? [],
       author: { id: r.authorId, name: r.authorName },
       status: r.status,

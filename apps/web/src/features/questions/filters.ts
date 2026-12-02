@@ -35,7 +35,8 @@ export function parseFilters(sp: URLSearchParams): Filters {
   return {
     q: sp.get('q') ?? '',
     tags: (sp.get('tags') ?? '').split(',').filter(Boolean).sort(),
-    // `clientId` is the old name of this parameter (T-32): links shared or bookmarked before the rename still work.
+    // `clientId` is the old name of this parameter (T-32). The API no longer accepts it, but a URL is a promise to a person
+    // (a bookmark outlives every bundle), so the page still reads it and rewrites it as `departmentId`.
     departmentId: sp.get('departmentId') ?? sp.get('clientId') ?? '',
     status: STATUSES.includes(status) ? status : '',
     mine: sp.get('mine') === 'true',
