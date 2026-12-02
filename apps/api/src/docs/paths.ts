@@ -161,7 +161,7 @@ export const paths = {
       },
     },
   },
-  '/clients': {
+  '/departments': {
     get: {
       tags: ['Reference data'],
       summary: 'Departments you are granted (ADMIN: all). Others are never disclosed',
@@ -218,10 +218,17 @@ export const paths = {
           description: 'Comma-separated `category:value`. Unknown category or value is a 400.',
         },
         {
-          name: 'clientId',
+          name: 'departmentId',
           in: 'query',
           schema: { type: 'string', format: 'uuid' },
           description: 'Only questions of this department (zero results if you are not granted it)',
+        },
+        {
+          name: 'clientId',
+          in: 'query',
+          deprecated: true,
+          schema: { type: 'string', format: 'uuid' },
+          description: 'Deprecated name of `departmentId`. Sending both is a 400.',
         },
         {
           name: 'status',

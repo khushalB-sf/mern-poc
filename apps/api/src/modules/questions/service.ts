@@ -24,7 +24,7 @@ export const DUPLICATE_THRESHOLD = 0.6;
 export interface CreateInput {
   text: string;
   answerNotes: string;
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   tags: string[];
   confirmNotDuplicate: boolean;
 }
@@ -44,19 +44,19 @@ export async function createQuestion(
   actor: AuthUser,
   input: CreateInput,
 ): Promise<QuestionView> {
-  if (input.clientId) {
-    // Ungranted (or deleted) looks exactly like nonexistent: no client-existence oracle. Admins need no grant.
-    const client = await db.department.findFirst({
+  if (input.departmentId) {
+    // Ungranted (or deleted) looks exactly like nonexistent: no department-existence oracle. Admins need no grant.
+    const department = await db.department.findFirst({
       where: {
-        id: input.clientId,
+        id: input.departmentId,
         deletedAt: null,
         ...(actor.role === 'ADMIN' ? {} : { grants: { some: { userId: actor.id } } }),
       },
       select: { id: true },
     });
-    if (!client) throw notFound('Client not found');
+    if (!department) throw notFound('Department not found');
   }
-  const tagIds = await resolveTagIds(db, input.tags, [], input.clientId ?? null);
+  const tagIds = await resolveTagIds(db, input.tags, [], input.departmentId ?? null);
 
   // The duplicate check runs inside the transaction, after taking a lock on this text, so two people saving
   // the same question at the same moment cannot both pass it. Compared only against questions this actor
@@ -70,7 +70,7 @@ export async function createQuestion(
       text: input.text,
       answerNotes: input.answerNotes,
       authorId: actor.id,
-      clientId: input.clientId ?? null,
+      departmentId: input.departmentId ?? null,
       tagIds,
       approvedBy: actor.role === 'ADMIN' ? actor.id : undefined, // an admin's question needs no review
     });
@@ -86,7 +86,8 @@ export async function createQuestion(
       type: 'QUESTION_CREATED',
       actorId: actor.id,
       questionId: created,
-      payload: { text: input.text, clientId: input.clientId ?? null, tags: input.tags },
+      // The audit key stays `clientId` on purpose (T-32 decision 4): the log is append-only, so old rows use it.
+      payload: { text: input.text, clientId: input.departmentId ?? null, tags: input.tags },
     });
     return { id: created, matches };
   });
@@ -153,7 +154,12 @@ export async function updateQuestion(
     }
     let tagIds: string[] | undefined;
     if (patch.tags !== undefined) {
-      tagIds = await resolveTagIds(tx, patch.tags, tagKeys(current), current.client?.id ?? null);
+      tagIds = await resolveTagIds(
+        tx,
+        patch.tags,
+        tagKeys(current),
+        current.department?.id ?? null,
+      );
       const next = [...new Set(patch.tags)].sort();
       if (next.join() !== tagKeys(current).join()) {
         changes.tags = { from: tagKeys(current), to: next };

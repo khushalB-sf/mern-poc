@@ -89,7 +89,10 @@ export function createApp({ config, logger, db }: AppDeps): Express {
   // One allowance per signed-in user for everything that is not the questions API (which has its own).
   const otherLimit = perUserLimit(config.RATE_LIMIT_OTHER_PER_MIN);
   api.use('/tags', recordBase, tagRoutes(db, config, otherLimit));
-  api.use('/clients', recordBase, departmentRoutes(db, config, otherLimit));
+  // `/clients` is the deprecated name of `/departments` (T-32). The SAME limiter instance serves both paths, so
+  // alternating between them cannot double a user's allowance.
+  for (const path of ['/departments', '/clients'])
+    api.use(path, recordBase, departmentRoutes(db, config, otherLimit));
   api.use('/notifications', recordBase, notificationRoutes(db, config, otherLimit));
   api.use('/admin', recordBase, adminRoutes(db, config, otherLimit));
   app.use('/api', api);

@@ -41,7 +41,13 @@ export const schemas = {
       name: { type: 'string' },
       role: { enum: ['USER', 'AUTHOR', 'REVIEWER', 'ADMIN'] },
       active: { type: 'boolean' },
-      clients: { type: 'array', items: ref('ClientRef') },
+      departments: { type: 'array', items: ref('NamedRef') },
+      clients: {
+        type: 'array',
+        items: ref('NamedRef'),
+        deprecated: true,
+        description: 'Deprecated name of `departments`',
+      },
     },
   },
   ManagedTechnology: {
@@ -88,7 +94,7 @@ export const schemas = {
       id: { type: 'string', format: 'uuid' },
       type: { type: 'string', example: 'QUESTION_DELETED' },
       at: { type: 'string', format: 'date-time' },
-      actor: { oneOf: [{ type: 'null' }, ref('ClientRef')] },
+      actor: { oneOf: [{ type: 'null' }, ref('NamedRef')] },
       questionId: { type: ['string', 'null'], format: 'uuid' },
       payload: {
         type: 'object',
@@ -104,8 +110,8 @@ export const schemas = {
       text: { type: 'string' },
       status: { enum: ['PENDING', 'APPROVED', 'REJECTED'] },
       deletedAt: { type: 'string', format: 'date-time' },
-      author: ref('ClientRef'),
-      department: { oneOf: [{ type: 'null' }, ref('ClientRef')] },
+      author: ref('NamedRef'),
+      department: { oneOf: [{ type: 'null' }, ref('NamedRef')] },
       departmentDeleted: {
         type: 'boolean',
         description: 'Its department is deleted too: restore that first',
@@ -132,8 +138,9 @@ export const schemas = {
       },
     },
   },
-  ClientRef: {
+  NamedRef: {
     type: 'object',
+    description: 'An id and a display name (a user or a department)',
     properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } },
   },
   Department: {
@@ -158,7 +165,18 @@ export const schemas = {
       id: { type: 'string', format: 'uuid' },
       text: { type: 'string' },
       answerNotes: { type: 'string' },
+      department: {
+        oneOf: [
+          { type: 'null' },
+          {
+            type: 'object',
+            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } },
+          },
+        ],
+      },
       client: {
+        deprecated: true,
+        description: 'Deprecated name of `department` (same value)',
         oneOf: [
           { type: 'null' },
           {
@@ -182,7 +200,7 @@ export const schemas = {
             type: 'object',
             properties: {
               note: { type: ['string', 'null'] },
-              reviewer: ref('ClientRef'),
+              reviewer: ref('NamedRef'),
               at: { type: 'string', format: 'date-time' },
             },
           },
@@ -201,7 +219,10 @@ export const schemas = {
         properties: {
           limit: { type: 'integer' },
           offset: { type: 'integer', deprecated: true },
-          total: { type: 'integer', description: 'Everything that matches the filters, not just this page.' },
+          total: {
+            type: 'integer',
+            description: 'Everything that matches the filters, not just this page.',
+          },
           nextCursor: {
             type: ['string', 'null'],
             description:

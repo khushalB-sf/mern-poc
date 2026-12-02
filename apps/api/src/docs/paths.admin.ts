@@ -1,4 +1,4 @@
-import { R, errorResponse, idParam, json, ref, secured, tagIdParam } from './common.js';
+import { R, errorResponse, idParam, json, legacy, ref, secured, tagIdParam } from './common.js';
 
 export const adminPaths = {
   '/admin/users': {
@@ -51,10 +51,18 @@ export const adminPaths = {
           schema: { type: 'string', enum: ['true', 'false'] },
         },
         {
-          name: 'clientId',
+          name: 'departmentId',
           in: 'query',
           required: false,
           description: 'Only people granted this department',
+          schema: { type: 'string', format: 'uuid' },
+        },
+        {
+          name: 'clientId',
+          in: 'query',
+          required: false,
+          deprecated: true,
+          description: 'Deprecated name of `departmentId`. Sending both is a 400.',
           schema: { type: 'string', format: 'uuid' },
         },
         {
@@ -142,7 +150,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/users/{id}/clients': {
+  '/admin/users/{id}/departments': {
     put: {
       tags: ['Admin'],
       summary: 'Replace the departments a user may access (ADMIN)',
@@ -161,7 +169,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients': {
+  '/admin/departments': {
     get: {
       tags: ['Admin'],
       summary: 'All departments with user counts (ADMIN)',
@@ -186,7 +194,10 @@ export const adminPaths = {
       responses: {
         201: {
           description: 'Created',
-          content: json({ type: 'object', properties: { client: ref('Department') } }),
+          content: json({
+            type: 'object',
+            properties: { department: ref('Department'), client: legacy(ref('Department')) },
+          }),
         },
         400: R[400],
         401: R[401],
@@ -199,7 +210,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients/{id}': {
+  '/admin/departments/{id}': {
     patch: {
       tags: ['Admin'],
       summary: "Edit a department's name or description (ADMIN)",
@@ -209,7 +220,10 @@ export const adminPaths = {
       responses: {
         200: {
           description: 'Updated (or unchanged)',
-          content: json({ type: 'object', properties: { client: ref('Department') } }),
+          content: json({
+            type: 'object',
+            properties: { department: ref('Department'), client: legacy(ref('Department')) },
+          }),
         },
         400: R[400],
         401: R[401],
@@ -238,7 +252,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients/{id}/impact': {
+  '/admin/departments/{id}/impact': {
     get: {
       tags: ['Admin'],
       summary: 'What deleting a department would hide (ADMIN)',
@@ -267,7 +281,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients/{id}/restore': {
+  '/admin/departments/{id}/restore': {
     post: {
       tags: ['Admin'],
       summary: 'Restore a deleted department (ADMIN)',
@@ -277,7 +291,10 @@ export const adminPaths = {
       responses: {
         200: {
           description: 'Restored',
-          content: json({ type: 'object', properties: { client: ref('Department') } }),
+          content: json({
+            type: 'object',
+            properties: { department: ref('Department'), client: legacy(ref('Department')) },
+          }),
         },
         400: R[400],
         401: R[401],
@@ -538,7 +555,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients/{id}/technologies': {
+  '/admin/departments/{id}/technologies': {
     get: {
       tags: ['Admin'],
       summary: "A department's technologies (ADMIN)",
@@ -591,7 +608,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients/{id}/technologies/{tagId}': {
+  '/admin/departments/{id}/technologies/{tagId}': {
     delete: {
       tags: ['Admin'],
       summary: 'Remove a technology from a department (ADMIN)',
@@ -612,7 +629,7 @@ export const adminPaths = {
       },
     },
   },
-  '/admin/clients/{id}/technologies/{tagId}/restore': {
+  '/admin/departments/{id}/technologies/{tagId}/restore': {
     post: {
       tags: ['Admin'],
       summary: 'Restore an archived technology of a department (ADMIN)',
