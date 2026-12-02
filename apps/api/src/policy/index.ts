@@ -30,7 +30,7 @@ export interface QuestionFacts {
 }
 
 /** A decision that is not "allow". `null` means allow. */
-export type Denial = { status: 403 | 409; code: string; message: string } | null;
+export type Denial = { status: 403 | 404 | 409; code: string; message: string } | null;
 const FORBIDDEN = (message?: string): Denial => ({
   status: 403,
   code: 'FORBIDDEN',
@@ -106,6 +106,54 @@ export const createdApproved = (actor: Actor) => actor.role === 'ADMIN';
 /** The "to review" counter: reviewers count what others wrote, admins count everything pending, others have no queue. */
 export const reviewQueue = (actor: Actor): 'none' | 'others' | 'all' =>
   actor.role === 'ADMIN' ? 'all' : actor.role === 'REVIEWER' ? 'others' : 'none';
+
+// ---------------------------------------------------------------------------------------------------
+// API keys (T-34)
+// ---------------------------------------------------------------------------------------------------
+
+/** What a key can be allowed to do. Adding one needs a migration too (the `api_key_scopes_check` constraint). */
+export const KEY_SCOPES = ['questions:read', 'catalogue:read'] as const;
+export type KeyScope = (typeof KEY_SCOPES)[number];
+
+/**
+ * Default-deny: the ONLY endpoints a key may call, and the scope each one needs. Everything else (every write,
+ * /auth/*, /admin/*, the key routes themselves, the review counters) answers 403 to a key, so a new route is closed
+ * to keys until someone adds it here. Keys: "METHOD path", `:id` for any id.
+ */
+export const KEY_ROUTES: Record<string, KeyScope> = {
+  'GET /api/questions': 'questions:read',
+  'GET /api/questions/:id': 'questions:read',
+  'GET /api/questions/:id/history': 'questions:read',
+  'GET /api/departments': 'catalogue:read',
+  'GET /api/tags': 'catalogue:read',
+};
+
+// `:id` is a UUID and nothing looser. Express picks `/questions/summary` before `/questions/:id`, but this list looks only
+// at the shape of the path: with `[^/]+` for the id, "summary" matched the id route and a key could read the review counters
+// (found by the sweep over the whole manifest).
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const toPattern = (route: string) => {
+  const [method, path] = route.split(' ') as [string, string];
+  return { method, re: new RegExp(`^${path.replace(':id', UUID)}/?$`, 'i') };
+};
+const KEY_PATTERNS = Object.entries(KEY_ROUTES).map(([route, scope]) => ({
+  ...toPattern(route),
+  scope,
+}));
+
+/** May a key with these scopes make this request? Whatever the key may do, its owner's own rights still apply on top. */
+export function keyMayCall(scopes: readonly string[], method: string, path: string): Denial {
+  const hit = KEY_PATTERNS.find((p) => p.method === method && p.re.test(path));
+  return hit && scopes.includes(hit.scope)
+    ? null
+    : FORBIDDEN('This API key may not call this endpoint');
+}
+
+/** Own keys, or any key for an admin. Someone else's key is "not found": its id is not something to confirm. */
+export const canRevokeKey = (actor: Actor, key: { userId: string }): Denial =>
+  actor.role === 'ADMIN' || key.userId === actor.id
+    ? null
+    : { status: 404, code: 'NOT_FOUND', message: 'API key not found' };
 
 // ---------------------------------------------------------------------------------------------------
 // Role gates for routes (no row involved, so safe to decide before the handler runs)

@@ -7,6 +7,7 @@ import {
   userDepartmentsSchema,
 } from '../modules/admin/routes.js';
 import { loginSchema } from '../modules/auth/routes.js';
+import { createKeySchema } from '../modules/keys/keys.js';
 import { markReadSchema } from '../modules/notifications/routes.js';
 import { createSchema, patchSchema, reviewSchema } from '../modules/questions/routes.js';
 import { bodySchema, ref } from './common.js';
@@ -79,6 +80,37 @@ export const schemas = {
             properties: { id: { type: 'string', format: 'uuid' }, text: { type: 'string' } },
           },
         ],
+      },
+    },
+  },
+  CreateApiKeyBody: bodySchema(createKeySchema),
+  ApiKey: {
+    type: 'object',
+    description:
+      'The token itself is never part of this: only its first characters (`prefix`), to tell keys apart.',
+    properties: {
+      id: { type: 'string', format: 'uuid' },
+      name: { type: 'string' },
+      prefix: { type: 'string', example: 'qbk_AbCd1E' },
+      scopes: { type: 'array', items: { enum: ['questions:read', 'catalogue:read'] } },
+      expiresAt: { type: ['string', 'null'], format: 'date-time' },
+      revokedAt: { type: ['string', 'null'], format: 'date-time' },
+      lastUsedAt: {
+        type: ['string', 'null'],
+        format: 'date-time',
+        description: 'Updated at most once a minute',
+      },
+      createdAt: { type: 'string', format: 'date-time' },
+    },
+  },
+  CreatedApiKey: {
+    type: 'object',
+    properties: {
+      key: ref('ApiKey'),
+      token: {
+        type: 'string',
+        description: 'Shown ONCE. Only a SHA-256 of it is stored, so it cannot be shown again.',
+        example: 'qbk_…',
       },
     },
   },

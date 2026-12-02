@@ -11,6 +11,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
+      /** Set when the request was authenticated with an API key instead of a session cookie. */
+      apiKey?: { id: string; scopes: string[] };
     }
   }
 }

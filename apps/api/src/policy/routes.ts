@@ -7,12 +7,19 @@
  *   department-list    a collection, filtered to the departments the caller may see (the SQL in the repository)
  *   department-item    one question by id: invisible is 404, exactly like a question that does not exist
  *   department-create  needs the role gate, and a granted department when one is given
+ *   owner              a record that belongs to the caller (an API key): someone else's is "not found"; an admin may act on any
  *   admin              administrators only (the `admin` gate)
  *
  * The keys are "METHOD path" with `:id` for any id and `:slug` for a tag-category slug.
  */
 export type Access =
-  'public' | 'session' | 'department-list' | 'department-item' | 'department-create' | 'admin';
+  | 'public'
+  | 'session'
+  | 'department-list'
+  | 'department-item'
+  | 'department-create'
+  | 'owner'
+  | 'admin';
 
 export const ROUTE_ACCESS: Record<string, Access> = {
   'GET /api/health': 'public',
@@ -38,6 +45,9 @@ export const ROUTE_ACCESS: Record<string, Access> = {
   'PATCH /api/questions/:id': 'department-item',
   'DELETE /api/questions/:id': 'department-item',
   'POST /api/questions/:id/review': 'department-item',
+  'GET /api/keys': 'session',
+  'POST /api/keys': 'session',
+  'DELETE /api/keys/:id': 'owner',
   'GET /api/admin/users': 'admin',
   'POST /api/admin/users': 'admin',
   'PATCH /api/admin/users/:id': 'admin',

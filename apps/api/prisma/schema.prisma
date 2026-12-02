@@ -45,6 +45,8 @@ enum AuditType {
   TAG_LINKED
   TAG_UNLINKED
   USER_RESTORED
+  API_KEY_CREATED
+  API_KEY_REVOKED
 }
 
 model AppUser {
@@ -62,6 +64,7 @@ model AppUser {
   auditEvents   AuditEvent[]
   refreshTokens RefreshToken[]
   notifications Notification[]
+  apiKeys       ApiKey[]
 
   @@map("app_user")
 }
@@ -219,4 +222,24 @@ model Notification {
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("notification")
+}
+
+/// A credential for a script that reads the question bank (T-34). Only a SHA-256 of the secret is stored; the secret is shown
+/// once, when the key is made. What the key may do is its scopes AND whatever its owner may do right now.
+model ApiKey {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  /// The first characters of the token, so a person can tell keys apart in a list. Not secret, not enough to use.
+  prefix     String
+  keyHash    String    @unique @map("key_hash")
+  scopes     String[]
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz()
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz()
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz()
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  user       AppUser   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@map("api_key")
 }

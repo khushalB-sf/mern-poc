@@ -1,4 +1,5 @@
 import { adminPaths } from './paths.admin.js';
+import { keyPaths } from './paths.keys.js';
 import { paths } from './paths.js';
 import { schemas } from './schemas.js';
 
@@ -25,6 +26,7 @@ export function buildOpenApi() {
       { name: 'Auth' },
       { name: 'Questions' },
       { name: 'Reference data' },
+      { name: 'API keys', description: 'Make, list and revoke your own read-only keys' },
       { name: 'Admin', description: 'ADMIN role only' },
       { name: 'System' },
     ],
@@ -36,9 +38,15 @@ export function buildOpenApi() {
           name: 'access_token',
           description: 'httpOnly cookie set by /auth/login',
         },
+        bearerKey: {
+          type: 'http',
+          scheme: 'bearer',
+          description:
+            'An API key (`Authorization: Bearer qbk_…`), made at `POST /keys`. Read-only: a key may call only the endpoints that list `bearerKey` as an option, and only with the right scope. It never exceeds what its owner may see right now.',
+        },
       },
       schemas,
     },
-    paths: { ...paths, ...adminPaths },
+    paths: { ...paths, ...keyPaths, ...adminPaths },
   };
 }

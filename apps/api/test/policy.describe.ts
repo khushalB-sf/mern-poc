@@ -1,5 +1,7 @@
 /** Renders the policy as a Markdown page, by CALLING the policy. The page cannot say anything the code does not do. */
 import {
+  KEY_ROUTES,
+  KEY_SCOPES,
   ROLE_GATES,
   canDelete,
   canEdit,
@@ -99,6 +101,14 @@ export function describePolicy(): string {
     '| Route | Access |',
     '|---|---|',
     ...Object.entries(ROUTE_ACCESS).map(([route, access]) => `| \`${route}\` | ${access} |`),
+    '',
+    '## API keys (read-only, default-deny)',
+    '',
+    `A key carries scopes (${KEY_SCOPES.map((s) => `\`${s}\``).join(', ')}) and reaches **only** the endpoints below. Everything else, every write, \`/auth/*\`, \`/admin/*\` and the key routes themselves, answers 403 to a key. On top of that a key never exceeds its owner *right now*: their role, departments and active flag are read on every call.`,
+    '',
+    '| Endpoint | Scope needed |',
+    '|---|---|',
+    ...Object.entries(KEY_ROUTES).map(([route, scope]) => `| \`${route}\` | \`${scope}\` |`),
     '',
     '## Not authorization, so not in the policy',
     '',

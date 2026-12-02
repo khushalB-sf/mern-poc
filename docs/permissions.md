@@ -93,6 +93,9 @@ Declared in `apps/api/src/policy/routes.ts`. A test fails when a route is missin
 | `PATCH /api/questions/:id` | department-item |
 | `DELETE /api/questions/:id` | department-item |
 | `POST /api/questions/:id/review` | department-item |
+| `GET /api/keys` | session |
+| `POST /api/keys` | session |
+| `DELETE /api/keys/:id` | owner |
 | `GET /api/admin/users` | admin |
 | `POST /api/admin/users` | admin |
 | `PATCH /api/admin/users/:id` | admin |
@@ -122,6 +125,18 @@ Declared in `apps/api/src/policy/routes.ts`. A test fails when a route is missin
 | `GET /api/admin/technologies/other` | admin |
 | `POST /api/admin/technologies/:id/archive` | admin |
 | `POST /api/admin/technologies/:id/restore` | admin |
+
+## API keys (read-only, default-deny)
+
+A key carries scopes (`questions:read`, `catalogue:read`) and reaches **only** the endpoints below. Everything else, every write, `/auth/*`, `/admin/*` and the key routes themselves, answers 403 to a key. On top of that a key never exceeds its owner *right now*: their role, departments and active flag are read on every call.
+
+| Endpoint | Scope needed |
+|---|---|
+| `GET /api/questions` | `questions:read` |
+| `GET /api/questions/:id` | `questions:read` |
+| `GET /api/questions/:id/history` | `questions:read` |
+| `GET /api/departments` | `catalogue:read` |
+| `GET /api/tags` | `catalogue:read` |
 
 ## Not authorization, so not in the policy
 
