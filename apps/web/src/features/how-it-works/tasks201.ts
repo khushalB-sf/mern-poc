@@ -227,4 +227,64 @@ export const TASKS_201: Task201[] = [
     pr: { number: 5, url: `${REPO}/pull/5` },
     record: 'docs/201/T-32-expand-and-contract.md',
   },
+  {
+    ticket: 'UNT-T56799',
+    id: 'T-33',
+    title: 'Concurrency matrix: prove what a race or a half-failed write leaves behind (201 1.8)',
+    modules: ['1.8'],
+    did: [
+      'Confirmed what was covered (the old "concurrency" test saved, then saved with an old version: not actually concurrent) and wrote down the isolation level and the lock for every write in docs/concurrency.md.',
+      'Built a race helper that holds the lock both requests need, sees both inside their transactions, then lets them through in a known order. Every pair runs in both orders: review/review, review/edit, edit/edit, edit/delete, review/delete, delete/delete, restores, last admin, grants vs delete, tag and department names.',
+      'Made a later write fail for real (a database trigger) in nine multi-row writes and compared the whole database before and after.',
+      'Added a deadlock test (opposite lock order really deadlocks; the code does not) and five Playwright journeys for two browser tabs.',
+    ],
+    decisions: [
+      {
+        choice: 'Control the interleaving instead of firing two requests and hoping.',
+        why: 'With the lock held, both requests are provably mid-transaction together and in an order we chose, so a missing lock fails every run, not one in fifty, and order-specific outcomes can be checked.',
+      },
+      {
+        choice: 'Look at the row, the audit log and the notifications, not only the status code.',
+        why: 'A 200 with a duplicate audit row or a second notification is a bug the status hides.',
+      },
+      {
+        choice: 'Stay on READ COMMITTED with explicit locks, not SERIALIZABLE.',
+        why: 'SERIALIZABLE needs a retry loop for every write, and one forgotten retry is a random 500. A lock that names the thing (the row, the list, the text) is simpler to read and to test.',
+      },
+      {
+        choice: 'Prove a rollback with a real database fault, not a mock.',
+        why: 'A transaction rolling back whole is a property of Postgres plus our use of it; a mock only tests the mock.',
+      },
+      {
+        choice:
+          'Pin what we did not fix (an approval can land on text the reviewer never saw; an edit without a version is last-write-wins).',
+        why: 'Each needs an API change. A test that names the limit stops it surprising anyone.',
+      },
+    ],
+    before: [
+      'No test could tell if a lock was removed except by luck, and nothing said at which isolation level each write runs.',
+      'Five races were open: grants saved on a just-deleted user; two admins adding one tag name (a 500); two renames to one name (duplicate names); two deletes or restores of one department, question or user (two audit rows each).',
+      'Saving an edit to a question deleted in another tab showed nothing at all.',
+    ],
+    after: [
+      'Every write has its lock and its proof in docs/concurrency.md, and removing any lock turns its tests red.',
+      'The five races are fixed (each test failed before and passes after), and the matrix ran three times in a row with no flake.',
+      'The form now says the question no longer exists (screenshots).',
+    ],
+    shots: [
+      {
+        src: '/201/t33-edit-conflict.png',
+        alt: 'The edit form in the second tab, with an alert saying someone else changed the question and a Load their version button.',
+        caption:
+          'Second tab after the first one saved: the conflict is explained and nothing was overwritten.',
+      },
+      {
+        src: '/201/t33-deleted-question.png',
+        alt: 'The edit form with an alert saying the question no longer exists because someone deleted it.',
+        caption: 'Saving an edit to a question deleted in another tab (it used to show nothing).',
+      },
+    ],
+    pr: { number: 6, url: `${REPO}/pull/6` },
+    record: 'docs/201/T-33-concurrency-matrix.md',
+  },
 ];
