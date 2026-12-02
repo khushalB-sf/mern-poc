@@ -14,6 +14,7 @@ import { questionRoutes } from '../modules/questions/routes.js';
 import { tagRoutes } from '../modules/tags/routes.js';
 import { docsRoutes } from '../docs/routes.js';
 import { originCheck } from './csrf.js';
+import { deprecatedNames } from './legacyNames.js';
 import { createMetrics, recordBase } from './metrics.js';
 import { perUserLimit, restartLimiterNumbering } from './rateLimit.js';
 import { rejectNul } from './nul.js';
@@ -68,6 +69,7 @@ export function createApp({ config, logger, db }: AppDeps): Express {
 
   const api = express.Router();
   api.use(recordBase);
+  api.use(deprecatedNames((name) => metrics.deprecatedNames.inc({ name })));
   // Liveness: the process answers. Readiness (and the original /health): it can also reach the database.
   api.get('/health/live', (_req, res) => {
     res.json({ status: 'ok' });

@@ -57,6 +57,15 @@ export function createMetrics(token: string | undefined) {
     registers: [registry],
   });
 
+  // T-32: how often a deprecated name is still used. Our own browser journeys must show zero; production shows when it
+  // is safe to remove the old names. `name` is one of a fixed few (see legacyNames.ts), never user input.
+  const deprecatedNames = new client.Counter({
+    name: 'deprecated_name_requests_total',
+    help: 'Requests that used a deprecated API name (path or field)',
+    labelNames: ['name'],
+    registers: [registry],
+  });
+
   const middleware: RequestHandler = (req, res, next) => {
     const stop = duration.startTimer();
     res.on('finish', () => {
@@ -78,5 +87,5 @@ export function createMetrics(token: string | undefined) {
     res.type(registry.contentType).send(await registry.metrics());
   };
 
-  return { middleware, handler };
+  return { middleware, handler, deprecatedNames };
 }
