@@ -63,3 +63,27 @@ export async function race<A, B>(
     await observer.end();
   }
 }
+
+/**
+ * Like `race`, for any number of requests: all of them are inside their transactions waiting on `lockSql` (a holder takes
+ * it first), then the lock is released and they all go at once. The order they run in is whatever Postgres decides.
+ */
+export async function stampede<T>(
+  lockSql: string,
+  requests: (() => PromiseLike<T>)[],
+): Promise<T[]> {
+  const holder = await connect();
+  const observer = await connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query(lockSql);
+    const running = requests.map((r) => Promise.resolve(r()));
+    await waitUntilBlocked(observer, requests.length, `all ${requests.length}`);
+    await holder.query('COMMIT');
+    return await Promise.all(running);
+  } finally {
+    await holder.query('ROLLBACK').catch(() => {});
+    await holder.end();
+    await observer.end();
+  }
+}
