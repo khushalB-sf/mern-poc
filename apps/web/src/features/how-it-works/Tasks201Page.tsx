@@ -107,15 +107,21 @@ export function Tasks201Page() {
 
   // A link such as /201-tasks#T-30 (from the navigator, or shared) opens that ticket and scrolls to it.
   useEffect(() => {
+    let frame = 0;
     const go = () => {
       const id = decodeURIComponent(window.location.hash.slice(1));
       if (!ids.includes(id)) return;
       set(id, true);
-      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+      // The optional call: jsdom (the unit tests) has no scrollIntoView, and a frame that fires after the page is gone
+      // must not throw (it failed the CI web-test job once).
+      frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.());
     };
     go();
     window.addEventListener('hashchange', go);
-    return () => window.removeEventListener('hashchange', go);
+    return () => {
+      window.removeEventListener('hashchange', go);
+      cancelAnimationFrame(frame);
+    };
   }, []);
   return (
     <Page>
