@@ -14,6 +14,7 @@
     "seed:learning": "tsx src/seed/learning.run.ts",
     "perf": "tsx perf/perf.ts",
     "migration-check": "tsx scripts/migration-check.ts",
+    "rls-spike": "tsx scripts/rls-spike.ts",
     "seed:prod": "node dist/seed/run.js --if-empty",
     "mutate": "stryker run"
   },
