@@ -1,7 +1,16 @@
 import type { Logger } from 'pino';
 import type { InputJsonValue } from '../../generated/prisma/internal/prismaNamespace.js';
 import type { Db } from '../../db/prisma.js';
-import { AppError, forbidden, notFound } from '../../http/errors.js';
+import { AppError, notFound } from '../../http/errors.js';
+import {
+  canDelete,
+  canEdit,
+  canReview,
+  createdApproved,
+  departmentGrantFilter,
+  editNeedsReview,
+  enforce,
+} from '../../policy/index.js';
 import { listHistory, recordAudit } from '../audit/audit.repo.js';
 import { resolveTagIds } from '../tags/tags.js';
 import type { AuthUser } from '../../types/express.js';
@@ -50,7 +59,7 @@ export async function createQuestion(
       where: {
         id: input.departmentId,
         deletedAt: null,
-        ...(actor.role === 'ADMIN' ? {} : { grants: { some: { userId: actor.id } } }),
+        ...departmentGrantFilter(actor),
       },
       select: { id: true },
     });
@@ -72,7 +81,7 @@ export async function createQuestion(
       authorId: actor.id,
       departmentId: input.departmentId ?? null,
       tagIds,
-      approvedBy: actor.role === 'ADMIN' ? actor.id : undefined, // an admin's question needs no review
+      approvedBy: createdApproved(actor) ? actor.id : undefined,
     });
     if (matches.length > 0) {
       await recordAudit(tx, log, {
@@ -129,9 +138,8 @@ export async function updateQuestion(
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
 
-    // 2. Then role: an admin edits anything; an author edits their own; everyone else (reviewers included) is read-only.
-    const isAdmin = actor.role === 'ADMIN';
-    if (!isAdmin && (actor.role !== 'AUTHOR' || current.author.id !== actor.id)) throw forbidden();
+    // 2. Then the policy: role and ownership (src/policy).
+    enforce(canEdit(actor, { authorId: current.author.id, status: current.status }));
 
     // 3. Then freshness: the question must be what the editor was looking at (a lost update is a 409).
     if (
@@ -180,7 +188,7 @@ export async function updateQuestion(
       text: patch.text,
       answerNotes: patch.answerNotes,
       tagIds: changes.tags ? tagIds : undefined,
-      resubmit: !isAdmin,
+      resubmit: editNeedsReview(actor),
     });
     if (overridden.length > 0) {
       await recordAudit(tx, log, {
@@ -224,15 +232,7 @@ export async function reviewQuestion(
     await lockQuestion(tx, id); // two reviewers deciding at once: the second sees the first's result
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
-    const isAdmin = actor.role === 'ADMIN';
-    if (!isAdmin && actor.role !== 'REVIEWER') throw forbidden();
-    // A role can change after a question was written, so "reviewer" does not rule out "author".
-    if (!isAdmin && current.author.id === actor.id) {
-      throw forbidden('You cannot review your own question');
-    }
-    if (!isAdmin && current.status !== 'PENDING') {
-      throw new AppError(409, 'NOT_PENDING', 'This question has already been reviewed');
-    }
+    enforce(canReview(actor, { authorId: current.author.id, status: current.status }));
 
     const note = input.note || null;
     await setReviewDecision(tx, id, {
@@ -267,10 +267,7 @@ export async function deleteQuestion(db: Db, log: Logger, actor: AuthUser, id: s
     await lockQuestion(tx, id);
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
-    // An admin may delete anything. An author may withdraw their own question until it is approved:
-    // approved questions are shared content, so only an admin removes those.
-    const ownUnapproved = current.author.id === actor.id && current.status !== 'APPROVED';
-    if (actor.role !== 'ADMIN' && !ownUnapproved) throw forbidden();
+    enforce(canDelete(actor, { authorId: current.author.id, status: current.status }));
     await softDeleteQuestion(tx, id);
     await recordAudit(tx, log, {
       type: 'QUESTION_DELETED',

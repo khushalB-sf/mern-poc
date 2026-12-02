@@ -6,7 +6,8 @@ import { questionCursor } from '../../http/cursor.js';
 import { notFound } from '../../http/errors.js';
 import { perUserLimit } from '../../http/rateLimit.js';
 import { validateBody, validateParams, validateQuery } from '../../http/validate.js';
-import { requireAuth, requireRole } from '../auth/middleware.js';
+import { requireAuth } from '../auth/middleware.js';
+import { requireGate } from '../../policy/index.js';
 import { resolveTagGroups, tagListParam, tagString } from '../tags/tags.js';
 import { getVisibleQuestion, reviewSummary, searchQuestions } from './question.repo.js';
 import {
@@ -123,7 +124,7 @@ export function questionRoutes(db: Db, config: Config) {
   });
 
   // Role gate and validation both run before the service (SEC-01).
-  router.post('/', requireRole('AUTHOR', 'ADMIN'), validateBody(createSchema), async (req, res) => {
+  router.post('/', requireGate('question.create'), validateBody(createSchema), async (req, res) => {
     const question = await createQuestion(db, req.log, req.user!, req.body as CreateInput);
     res.status(201).json({ question });
   });

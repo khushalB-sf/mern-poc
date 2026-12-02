@@ -7,7 +7,8 @@ import { validateBody, validateParams, validateQuery } from '../../http/validate
 import { recordBase } from '../../http/metrics.js';
 import { auditRoutes } from './audit.js';
 import { addTag, listTagCategories, renameTag, setTagArchived } from './tags.js';
-import { requireAuth, requireRole } from '../auth/middleware.js';
+import { requireAuth } from '../auth/middleware.js';
+import { requireGate } from '../../policy/index.js';
 import {
   getDepartmentImpact,
   createDepartment,
@@ -99,7 +100,7 @@ export const updateDepartmentSchema = z
 /** Everything here is ADMIN-only; the gate is applied to the whole router before any validator runs. */
 export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
   const router = Router();
-  router.use(requireAuth(db, config), limit, requireRole('ADMIN'));
+  router.use(requireAuth(db, config), limit, requireGate('admin'));
 
   router.get('/users', validateQuery(userListQuery), async (_req, res) => {
     res.json(await listUsers(db, res.locals.query as z.infer<typeof userListQuery>));

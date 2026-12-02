@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import type { Config } from '../../config/env.js';
 import type { Db } from '../../db/prisma.js';
 import { requireAuth } from '../auth/middleware.js';
+import { departmentGrantFilter } from '../../policy/index.js';
 
 export function departmentRoutes(db: Db, config: Config, limit: RequestHandler) {
   const router = Router();
@@ -12,7 +13,7 @@ export function departmentRoutes(db: Db, config: Config, limit: RequestHandler) 
     const clients = await db.department.findMany({
       where: {
         deletedAt: null,
-        ...(req.user!.role === 'ADMIN' ? {} : { grants: { some: { userId: req.user!.id } } }),
+        ...departmentGrantFilter(req.user!),
       },
       orderBy: { name: 'asc' },
       select: {
