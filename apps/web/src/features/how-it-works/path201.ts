@@ -131,14 +131,20 @@ export const MODULES_201: Module201[] = [
   m(
     '1.8',
     'Transactions and concurrency',
-    'Partly',
+    'Built',
     [
       `${SRC}modules/questions/service.ts`,
       `${TEST}concurrency.test.ts`,
       `${TEST}duplicates.concurrency.test.ts`,
+      `${TEST}race.ts`,
+      `${TEST}concurrency.questions.test.ts`,
+      `${TEST}concurrency.deadlock.test.ts`,
+      `${TEST}concurrency.partial-failure.test.ts`,
+      `${TEST}isolation.test.ts`,
+      'docs/concurrency.md',
+      'docs/two-tabs-spec.md',
     ],
-    'Transactions, a row lock for review and edit, an advisory lock for duplicate checks and an optimistic edit-conflict check. Missing: the isolation level written down for each write, and a deadlock test.',
-    ['T-33'],
+    'Every write runs at READ COMMITTED with explicit locks (a row, a list, an advisory lock, a fixed admin order) written down per write, an optimistic edit-conflict check, a race matrix run in both orders (it found and fixed five real races), a partial-failure matrix, a deadlock test shown to fail when the lock order is broken, and two-browser-tab journeys. Known limits, pinned by tests: an approval can land on text the reviewer never saw, and an edit that sends no version is last-write-wins.',
   ),
   m(
     '1.9',

@@ -28,7 +28,7 @@ The 201 rule for this module is: **prove what a partial failure or a race leaves
 
 Run the pair again with A and B swapped, and both orders are covered.
 
-**Why:** the usual way, `await Promise.all([a(), b()])`, mostly works, but then *which request wins* is luck and the tests are flaky or, worse, pass because one request simply finished before the other started (no race happened at all). With the lock held we know both were mid-transaction together, so a missing lock shows up every time, not one run in fifty.
+**Why:** the usual way, `await Promise.all([a(), b()])`, does catch some missing locks (the existing two-reviewers test went red 5 runs out of 5 with the lock removed), but it cannot choose *which request wins*, so it cannot check an order-specific outcome ("edit first, then delete: the edit is saved; delete first, then edit: a 404 and no audit row"), and for pairs where one request is much faster than the other no race happens at all. With the lock held we know both were mid-transaction together, in an order we chose.
 
 **Rejected:** `Promise.all` alone (luck); `setTimeout` pauses (slow, and still luck); mocking the database (it would test the mock, not Postgres's real locking).
 
@@ -68,4 +68,70 @@ For every case we look at **three places**, not only the HTTP status: the row it
 
 The server tests prove the data is safe. A person does not read audit rows: they see a message. The spec lists each two-tab scenario with *what the second tab shows*, and the scenarios the UI already handles are implemented as Playwright journeys (two pages, one real API).
 
-*(Results, findings, how it was built and the check-yourself questions follow below as the work is finished.)*
+## What the matrix found
+
+Each row failed before the fix and passes after it (the failing output was kept: the test names are in the commits).
+
+| # | Pair | What was left behind | Fix |
+|---|---|---|---|
+| F1 | set a user's grants **vs** delete the same user | grants saved on a user deleted at that moment (3 runs out of 3). The foreign-key check on a new grant does not wait for a delete, so no lock ordered them | lock the user row first (`setUserDepartments`) |
+| F2 | two admins **add** the same tag name | one `201` and one **`500`** (an unhandled unique-index error) | lock the tag category before checking names |
+| F3 | two admins **rename** different tags to the same name | both `200`: two tags with one name in one list (no database constraint on the label) | same lock |
+| F4 | two admins **delete** the same department | both `204`, two `CLIENT_DELETED` audit rows | lock the department row (delete, update, restore) |
+| F5 | two **restores** of one question, or one user | both succeed, two audit rows | lock the row first |
+| F6 | **UI:** a question is deleted in one tab, the other tab saves an edit | **nothing at all was shown.** The 404 was attached to a "department" field the edit form does not have | the form says the question no longer exists |
+
+## Known limitations (pinned by a test, not fixed, and why)
+
+| Limit | Why we left it |
+|---|---|
+| A reviewer can approve text they never saw (the author edited it just before) | The review request carries no version. Fixing it changes the API and the review screen. Pinned in `concurrency.questions.test.ts`; worth its own task. |
+| An edit without `expectedUpdatedAt` is a last-write-wins | The version is optional on purpose (existing clients). The web form always sends it. The audit log holds both edits. |
+| A question created in a department being deleted gets a `201`, then is hidden | It ends in a state a single admin could reach (hidden, and it returns on restore). A fix would lock the department on every question create. |
+| A request from an admin who is deleted at that moment still completes | The access token lives for minutes; sessions are revoked for the next request. |
+| Races over *which departments share a technology* (two deletes, remove-vs-delete) | They end in states one admin could reach alone. Reasoned, not tested. |
+
+## How it was built (one commit per step)
+
+| Step | What |
+|---|---|
+| Decisions | this document, before any test |
+| Subtask 1: coverage and isolation | `test/isolation.test.ts` (READ COMMITTED, non-repeatable read, the lost update in plain SQL) and `docs/concurrency.md` (every write, its lock, its proof). Existing coverage confirmed: duplicates (`duplicates.concurrency.test.ts`), two reviewers (`review.test.ts`), refresh reuse (`auth.test.ts`), two admins demoting each other (`security.auth.test.ts`); `concurrency.test.ts` is sequential, not concurrent |
+| Subtask 2: race tests | `test/race.ts`, then `concurrency.questions` / `users` / `catalogue` / `partial-failure` tests, and the fixes F1 to F5 |
+| Subtask 3: deadlock | `concurrency.deadlock.test.ts` |
+| Subtask 4: two tabs | `docs/two-tabs-spec.md`, `apps/web/e2e/two-tabs.spec.ts`, and fix F6 |
+
+## Gotchas and things that went wrong (the useful part)
+
+1. **My first assumption about ordering was wrong, and being wrong found F1.** I expected "delete first, then grants" to give a 404. It did not: Postgres's lock modes do not all conflict. A foreign-key check takes `FOR KEY SHARE`, and an `UPDATE` takes `FOR NO KEY UPDATE`; those two **do not conflict**, so after the held lock is released both proceed at once and nothing orders them. When a test with a "known order" does not behave, the interleaving is the finding.
+2. **A lock that is held to pause the requests must be one the requests block on in the *fixed* and in the *broken* code.** For the technology tests, removing the lock made the requests not block there at all, so the harness timed out instead of failing an assertion. Still red, but not a clear message: the wait now gives up after 3 seconds with a message naming what it was waiting for.
+3. **A mutation that removes the wrong thing passes silently.** For the user restore I first removed only the `throw`, not the lock query; the later re-read still returned a 404, so the test stayed green. Remove exactly the protection, and check the test goes red.
+4. **`Promise.all` is not useless.** The first claim in the decisions ("it is luck") was too strong: the existing two-reviewers test caught the missing lock every time. What it cannot do is control the order.
+5. **A test that passes on the first run proves nothing yet.** All 13 question tests passed immediately; they were worth keeping only after each lock was removed and the matching tests went red (review lock: 4 tests, edit lock: 2, delete lock: 1).
+6. **Option text in a real page is not the data.** The browser journey for a deleted department failed at first because the option reads "Name only", not "Name". Read what the page shows, not what you stored.
+
+## How to verify it yourself
+
+```sh
+npm test -w @qb/api -- concurrency isolation       # 8 files; run it a few times, it must never flake
+npm run e2e -w @qb/web -- two-tabs                 # the five two-tab journeys, real API
+# break a lock on purpose, e.g. remove `await lockQuestion(tx, id)` in reviewQuestion, and watch 4 tests go red
+```
+
+## Check yourself (answer these with no notes)
+
+1. What does `READ COMMITTED` promise, and what is the *lost update*? Show it with two connections. *(`isolation.test.ts`)*
+2. Why does `race()` hold a lock on a separate connection instead of just using `Promise.all`? What does it let you assert that `Promise.all` does not? *(Decision 1)*
+3. For two reviewers approving at once, name three places you look besides the HTTP status. *(Decision 3)*
+4. A grant update and a delete of the same user overlap, and the grants survive. Why did the lock held by the test not force an order? Which two lock modes do not conflict? *(Gotcha 1, F1)*
+5. Why is a trigger that fails a *later* write better evidence of rollback than a mock that throws? *(Decision 4)*
+6. What is a deadlock, what does Postgres do about it, and what single rule prevents the one in this code? *(Decision 5, `docs/concurrency.md`)*
+7. How do you know the deadlock test can fail? What did we change to make it fail? *(`concurrency.deadlock.test.ts`)*
+8. Why did we keep `READ COMMITTED` plus locks instead of `SERIALIZABLE`? *(Decision 6)*
+9. Two admins add the same tag name at once and one gets a 500. What lock fixes it, and why is the lock on the *category* and not on the tag? *(F2, F3)*
+10. Name two limitations we pinned instead of fixing, and say what fixing each would cost. *(Known limitations)*
+11. In the two-tabs journey for a deleted question, the second tab used to show nothing. Why does a server test that checks for a 404 not catch that? *(F6, Decision 7)*
+12. You add a new write that reads, decides, then writes. What are the four steps in "When you add a write"? *(`docs/concurrency.md`)*
+
+**Where to look to check your answers:** 1 → `isolation.test.ts`; 2, 3, 5, 6, 8 → Decisions 1 to 6; 4 → Gotcha 1; 7 → the deadlock test header; 9 → F2, F3 and `docs/concurrency.md`; 10 → Known limitations; 11 → F6 and `docs/two-tabs-spec.md`; 12 → `docs/concurrency.md`.
+
