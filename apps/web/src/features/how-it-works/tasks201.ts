@@ -1,0 +1,184 @@
+// One entry per Zoho ticket that was built for the 201 path: what we did, the decisions, how things were before and
+// after, and the pull request. Add an entry in the pull request that closes the ticket (the teaching record in
+// docs/201/ is the long version; this is the page a newcomer reads first). Tests keep it honest: module ids must exist,
+// screenshot files must exist, and every link must be a real pull request URL.
+
+export interface Shot {
+  /** Path under apps/web/public (served from the site root). */
+  src: string;
+  alt: string;
+  caption: string;
+}
+
+export interface Task201 {
+  /** The Zoho ticket, e.g. UNT-T56795. */
+  ticket: string;
+  /** The plan id, e.g. T-28. */
+  id: string;
+  title: string;
+  /** 201 module ids this task practised (must exist in MODULES_201). */
+  modules: string[];
+  /** What we did, one line each. */
+  did: string[];
+  /** Decisions taken: the choice, and the reason for it. */
+  decisions: { choice: string; why: string }[];
+  before: string[];
+  after: string[];
+  /** Screenshots of the real app; omitted when the work has nothing to look at. */
+  shots?: Shot[];
+  pr: { number: number; url: string };
+  /** The long version, from the repository root. */
+  record: string;
+}
+
+const REPO = 'https://github.com/khushalB-sf/mern-poc';
+
+export const TASKS_201: Task201[] = [
+  {
+    ticket: 'UNT-T56795',
+    id: 'T-28',
+    title: 'Close the gaps the repo already admits (201 1.14, 2.7, 2.11)',
+    modules: ['1.14', '2.7', '2.11'],
+    did: [
+      'Ran CI on GitHub for the first time. It failed on one step only, the critical dependency audit (cross-spawn). Fixed it with a lockfile bump.',
+      'Added a repeatable performance script (npm run perf -w @qb/api) and measured the real queries at 5,000 and 10,000 rows with EXPLAIN (ANALYZE, BUFFERS).',
+      'Wrote docs/verification.md: every requirement marked verified or not, with the command that proved it.',
+      'Corrected the progress, task-plan and README statements that no longer matched the repository.',
+    ],
+    decisions: [
+      {
+        choice: 'npm audit fix, not npm audit fix --force.',
+        why: 'The forced fix would have upgraded major versions blind. The plain fix changed only the vulnerable package, and the six remaining high advisories are written down as known and accepted.',
+      },
+      {
+        choice:
+          'The perf script grows a scratch database by cloning rows, and refuses any database whose name lacks _perf.',
+        why: 'The seed cannot produce more than about 1,840 questions, and a measuring tool must never be able to touch the development database.',
+      },
+      {
+        choice: 'Every claim in the docs must cite something that was actually run.',
+        why: 'The docs had drifted (they said 5,004 seeded questions; the seed makes 1,507). A status nobody can check is a guess.',
+      },
+    ],
+    before: [
+      'GitHub CI had never gone green: the first run failed at the dependency audit.',
+      'Docs claimed 5,004 seeded questions and said CI, Playwright and the walkthrough did not exist. They all existed, and the seed makes 1,507 questions.',
+      'Performance was measured at about 5,000 rows only.',
+    ],
+    after: [
+      'CI is green on GitHub (checks and end-to-end journeys).',
+      'Measured at 10,000 rows: everything stays in single-digit milliseconds except a deep OFFSET page (16.3 ms inside Postgres), which T-30 then fixed.',
+      'docs/verification.md gives a verdict per requirement, with evidence.',
+    ],
+    pr: { number: 1, url: `${REPO}/pull/1` },
+    record: 'docs/201/T-28-close-the-gaps.md',
+  },
+  {
+    ticket: 'UNT-T56796',
+    id: 'T-29',
+    title: 'Put the 201 path inside the product (all modules)',
+    modules: ['1.7', '1.14', '2.11'],
+    did: [
+      'Added a 201 path tab to How it works: all 43 modules with an honest status, where each lives in the code, and what is missing.',
+      'Added a Learning module tag category (1.1 to 3.9) and a filter in the question list.',
+      'Seeded 129 interview questions, about three per module, already tagged.',
+      'Added a pull-request template ("explain three random sections of your diff") and docs/ai-log.md (what the assistant got wrong, what changed).',
+    ],
+    decisions: [
+      {
+        choice: 'The 43 modules live as data in one catalogue, and tests compare every copy to it.',
+        why: 'The same list would otherwise be typed in four places (migration, seed, questions, web page). Four copies drift; one copy plus tests that compare them cannot.',
+      },
+      {
+        choice: 'A new tag category needs no code change, and a test proves it.',
+        why: 'Tags already use a generic category:value shape, so the parser and the filter UI work unchanged. Proving it is cheaper than rewriting it.',
+      },
+      {
+        choice:
+          'Tags reach an existing database through an idempotent migration, not only the seed.',
+        why: 'The seed refuses a database that already has data, so a seed-only design would have left every existing database without the tags.',
+      },
+      {
+        choice:
+          'The status table must be true: a test fails if an evidence path is renamed or removed.',
+        why: 'A progress table that quietly goes stale is worse than none.',
+      },
+    ],
+    before: [
+      'The 201 path lived only in a document outside the product.',
+      'Questions could be filtered by technology, level and type, but not by the module they assess.',
+    ],
+    after: [
+      'A "201 path" tab on How it works lists all 43 modules.',
+      'Learning module is a filter in the question list: module 1.8 returns three questions.',
+      '129 AI-written questions are seeded as approved (a trainer should read them).',
+    ],
+    shots: [
+      {
+        src: '/201/t29-201-path-tab.png',
+        alt: 'The 201 path tab on the How it works page, with a status summary and a table of modules.',
+        caption: 'How it works, 201 path tab.',
+      },
+      {
+        src: '/201/t29-learning-filter.png',
+        alt: 'The question list filtered to module 1.8, showing three matching questions.',
+        caption: 'Questions filtered by Learning module 1.8 (3 questions match).',
+      },
+    ],
+    pr: { number: 3, url: `${REPO}/pull/3` },
+    record: 'docs/201/T-29-201-path-in-product.md',
+  },
+  {
+    ticket: 'UNT-T56797',
+    id: 'T-30',
+    title: 'Cursor pagination for the question list (201 1.11)',
+    modules: ['1.11'],
+    did: [
+      'Changed the question list from OFFSET paging to keyset (cursor) paging on the newest-first and keyword-search orders.',
+      'Added a cursor parameter and a nextCursor in the response; the old offset still works and is marked deprecated in the API reference.',
+      'Replaced page numbers with Previous and Next in the UI, keeping the way back in the router state.',
+      'Tested that inserts and deletes between pages cause no repeats or skips, and that malformed or impossible cursors are refused.',
+    ],
+    decisions: [
+      {
+        choice: 'The cursor carries the sort key itself and is never looked up in the database.',
+        why: 'A lookup would tell a caller whether a row exists, which leaks hidden questions. Carrying the key also makes the query a single index walk.',
+      },
+      {
+        choice: 'The API change is additive: offset keeps working.',
+        why: 'No existing caller breaks on deploy. Deprecation is documentation only for now (no header or removal date).',
+      },
+      {
+        choice: 'Relevance is computed once, in a MATERIALIZED CTE.',
+        why: 'The first cursor version made keyword page 2 take 15 ms against 6 ms by offset. Scoring each row once brought it to 6.2 ms.',
+      },
+      {
+        choice: 'The cursor codec checks values as well as shape.',
+        why: 'A cursor like month 13 or 1e39 passed the shape check and then crashed Postgres with a 500. It is now a 400.',
+      },
+      {
+        choice: 'Previous and Next replace page numbers; you cannot jump to page N.',
+        why: 'A cursor only knows what comes after a row. We accept losing page jumps in exchange for stable, fast paging.',
+      },
+    ],
+    before: [
+      'Page 500 of 10,000 rows (OFFSET 9980) read and sorted every row: 18.4 ms inside Postgres, spilling 3.4 MB to disk.',
+      'A row added or removed while you read shifted every later page, so you could see a question twice or miss one.',
+      'The API refused offsets above 10,000 and the UI told you to narrow your search.',
+    ],
+    after: [
+      'The same deep page is an index walk: 7 buffers, 0.18 ms inside Postgres (about 100x less work, about 4x faster end to end).',
+      'Pages never overlap, even while rows are inserted or deleted.',
+      'Keyword paging costs the same as before (6.2 ms against 5.8 ms).',
+    ],
+    shots: [
+      {
+        src: '/201/t30-cursor-paging.png',
+        alt: 'The bottom of page 2 of the question list, with Previous and Next buttons.',
+        caption: 'Page 2 of the list with Previous and Next (the URL carries ?cursor=...).',
+      },
+    ],
+    pr: { number: 2, url: `${REPO}/pull/2` },
+    record: 'docs/201/T-30-cursor-pagination.md',
+  },
+];
