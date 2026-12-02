@@ -11,3 +11,6 @@ apps/api/src/generated/
 reports/
 test-results/
 playwright-report/
+
+# Migration check scratch (apps/api/scripts/migration-check.ts)
+apps/api/.migcheck-base/

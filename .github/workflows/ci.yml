@@ -46,6 +46,15 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npx prettier --check apps .github compose.yaml
+      # Pull requests only: apply the base branch's migrations, load a few rows, then apply this branch's migrations on top.
+      # A migration that works on an empty database but breaks on data fails here (docs/runbook-migrations.md).
+      - name: Migrations apply to a database that has rows
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_BRANCH"
+          BASE_REF="origin/$BASE_BRANCH" npm run migration-check -w @qb/api
       - name: API tests (real Postgres)
         run: npm test -w @qb/api
       - name: Web tests

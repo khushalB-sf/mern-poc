@@ -13,6 +13,7 @@
     "seed": "tsx src/seed/run.ts",
     "seed:learning": "tsx src/seed/learning.run.ts",
     "perf": "tsx perf/perf.ts",
+    "migration-check": "tsx scripts/migration-check.ts",
     "seed:prod": "node dist/seed/run.js --if-empty",
     "mutate": "stryker run"
   },
