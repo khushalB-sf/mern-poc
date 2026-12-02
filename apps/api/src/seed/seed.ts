@@ -12,6 +12,7 @@ import {
   TOPICS,
   USERS,
 } from './data.js';
+import { addLearningQuestions } from './learning.js';
 
 // Deterministic PRNG (mulberry32) so every run produces the same questions.
 function prng(seed: number) {
@@ -259,5 +260,13 @@ export async function seed(db: Db, { password, questionCount = 1500 }: SeedOptio
     ]);
   }
 
-  return { users: users.length, departments: clients.length, questions: rows.length };
+  // The 201 curriculum questions come last, from fixed data (no random numbers), so every question above is unchanged.
+  const learning = await addLearningQuestions(db);
+
+  return {
+    users: users.length,
+    departments: clients.length,
+    questions: rows.length,
+    learning: learning.created,
+  };
 }

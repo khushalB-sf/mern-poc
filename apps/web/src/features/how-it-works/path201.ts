@@ -1,0 +1,470 @@
+import type { MindMapData } from './MindMap';
+
+// The app seen through the "React to Full Stack 201" path: for each of the 43 modules, how much of it this repository
+// really does, where, and what is missing. A test keeps this honest: every evidence path must exist, every module must
+// be listed once with the title the API's catalogue uses, and every row that is not Built must name the task that closes it.
+//
+// Status key (a module is Built only when EVERY topic of the module is covered or does not apply):
+//   Built           covered, with evidence
+//   Partly          at least one topic is covered and at least one is missing (the note says which)
+//   Planned         nothing built yet
+//   Not applicable  this project does not use it
+
+export type Status201 = 'Built' | 'Partly' | 'Planned' | 'Not applicable';
+
+export interface Module201 {
+  id: string;
+  /** 1, 2 or 3: derived from the id. */
+  stage: 1 | 2 | 3;
+  title: string;
+  status: Status201;
+  /** Paths from the repository root. Each one must exist (tested). */
+  evidence: string[];
+  /** What is covered, and what is missing. */
+  note: string;
+  /** The Zoho task ids (T-xx) that close the gap. Required for everything that is not Built or Not applicable. */
+  tasks: string[];
+}
+
+export const STAGES_201 = [
+  { stage: 1, title: 'Build the application half', ids: 16 },
+  { stage: 2, title: 'Ship it and support it', ids: 18 },
+  { stage: 3, title: 'Design it', ids: 9 },
+] as const;
+
+const m = (
+  id: string,
+  title: string,
+  status: Status201,
+  evidence: string[],
+  note: string,
+  tasks: string[] = [],
+): Module201 => ({
+  id,
+  stage: Number(id[0]) as 1 | 2 | 3,
+  title,
+  status,
+  evidence,
+  note,
+  tasks,
+});
+
+const API = 'apps/api/';
+const SRC = `${API}src/`;
+const TEST = `${API}test/`;
+
+export const MODULES_201: Module201[] = [
+  // ---- Stage 1 ----
+  m(
+    '1.1',
+    'The server as a runtime',
+    'Partly',
+    [`${SRC}server.ts`, `${SRC}http/rateLimit.ts`],
+    'Graceful shutdown (drain connections, then exit after 10 s) is built, and the in-process rate-limit counters are a known piece of shared per-process state. Not covered: worker threads, streams and backpressure, an event-loop lag metric.',
+    ['T-37'],
+  ),
+  m(
+    '1.2',
+    'Project structure and configuration',
+    'Partly',
+    [`${SRC}config/env.ts`, `${TEST}config.test.ts`, 'compose.yaml'],
+    'A typed, Zod-checked config loader that refuses to start on a bad or placeholder value, feature folders, and Docker Compose for local dependencies. Only the question tables have an enforced module boundary.',
+    ['T-37'],
+  ),
+  m(
+    '1.3',
+    'HTTP as an author',
+    'Partly',
+    [
+      `${SRC}docs/openapi.ts`,
+      `${SRC}http/csrf.ts`,
+      `${SRC}modules/auth/cookies.ts`,
+      `${TEST}contract.test.ts`,
+    ],
+    'OpenAPI with a contract test, an Origin check, SameSite cookies and payload limits. Missing: ETag and caching headers (everything is no-store), API versioning and a generated client.',
+    ['T-31'],
+  ),
+  m(
+    '1.4',
+    'Routing and middleware',
+    'Partly',
+    [`${SRC}http/app.ts`, `${SRC}http/rateLimit.ts`, `${SRC}http/redisStore.ts`],
+    'Sub-routers per resource, rate limiting (per user, per address, optional Redis store) and strict body parsing. The request id is made by the server, so it does not yet carry a correlation id from the browser.',
+    ['T-39'],
+  ),
+  m(
+    '1.5',
+    'Application architecture',
+    'Built',
+    [
+      `${SRC}modules/questions/routes.ts`,
+      `${SRC}modules/questions/service.ts`,
+      `${SRC}modules/questions/question.repo.ts`,
+      `${SRC}http/app.ts`,
+    ],
+    'Routes, then a service, then a repository. Rules live in the service; the database (passed in, so a test can use a real one) enforces what it can. A test fails if any other file touches the question tables.',
+  ),
+  m(
+    '1.6',
+    'Relational data and SQL',
+    'Partly',
+    [`${API}prisma/schema.prisma`, `${SRC}modules/questions/question.repo.ts`, 'docs/perf.md'],
+    'Hand-written SQL, full-text and trigram indexes, query plans read and recorded, N+1 queries avoided. The connection pool size is the driver default and has not been tuned.',
+    ['T-44'],
+  ),
+  m(
+    '1.7',
+    'Migrations',
+    'Partly',
+    [`${API}prisma/migrations`, `${API}docker-migrate.sh`, 'compose.yaml'],
+    'Ordered, checksummed SQL migrations including backfills, run by a one-shot job before the API starts. Missing: a written expand-and-contract drill (renaming client to department in the API is the candidate), a rollback runbook and migrations as a CI/CD stage.',
+    ['T-32', 'T-46'],
+  ),
+  m(
+    '1.8',
+    'Transactions and concurrency',
+    'Partly',
+    [
+      `${SRC}modules/questions/service.ts`,
+      `${TEST}concurrency.test.ts`,
+      `${TEST}duplicates.concurrency.test.ts`,
+    ],
+    'Transactions, a row lock for review and edit, an advisory lock for duplicate checks and an optimistic edit-conflict check. Missing: the isolation level written down for each write, and a deadlock test.',
+    ['T-33'],
+  ),
+  m(
+    '1.9',
+    'Authentication',
+    'Partly',
+    [
+      `${SRC}modules/auth/service.ts`,
+      `${SRC}modules/auth/tokens.ts`,
+      `${TEST}security.auth.test.ts`,
+    ],
+    'Own sign-in: Argon2id passwords, JWTs in httpOnly cookies, rotating refresh tokens with reuse detection, and sessions revoked on logout. No OAuth, OIDC or Entra ID.',
+    ['T-35'],
+  ),
+  m(
+    '1.10',
+    'Authorization',
+    'Partly',
+    [
+      `${SRC}modules/auth/middleware.ts`,
+      `${SRC}modules/questions/question.repo.ts`,
+      `${TEST}security.access.test.ts`,
+    ],
+    'Roles plus department grants enforced inside the SQL, hidden and missing look identical, and a sweep tests the denied cases. Missing: one policy map, scoped API keys, and row-level security (deferred).',
+    ['T-34'],
+  ),
+  m(
+    '1.11',
+    'Querying at scale',
+    'Built',
+    [
+      `${SRC}http/cursor.ts`,
+      `${SRC}modules/questions/question.repo.ts`,
+      `${TEST}pagination.cursor.test.ts`,
+      'docs/perf.md',
+      'docs/201/T-30-cursor-pagination.md',
+    ],
+    'Full-text search, a stable id tiebreaker, and keyset (cursor) paging on the question list and the admin lists: the same deep page at 10,000 rows costs about 100x less work than by offset (docs/perf.md). The old offset parameter still works and is marked deprecated in the API reference only.',
+  ),
+  m(
+    '1.12',
+    'Time, money and locale',
+    'Partly',
+    [`${API}prisma/schema.prisma`, 'apps/web/src/shared/lib/format.ts'],
+    'Every time column is timestamptz (stored in UTC) and shown in the viewer’s locale. There is no money in this app. Locale-aware sorting is not done.',
+    ['T-38'],
+  ),
+  m(
+    '1.13',
+    'Audit trails',
+    'Partly',
+    [
+      `${SRC}modules/audit/audit.repo.ts`,
+      `${TEST}audit.immutable.test.ts`,
+      `${TEST}audit.viewer.test.ts`,
+    ],
+    'Append-only (a trigger refuses UPDATE and DELETE), who, what, when and the change, an admin viewer and CSV export, kept apart from application logs. No retention policy.',
+    ['T-36'],
+  ),
+  m(
+    '1.14',
+    'Testing on the server',
+    'Built',
+    [
+      `${TEST}helpers.ts`,
+      `${TEST}visibility.test.ts`,
+      `${TEST}questions.write.test.ts`,
+      `${TEST}pagination.cursor.test.ts`,
+      `${API}stryker.config.json`,
+      'docs/verification.md',
+    ],
+    'Tests against a real Postgres with no mocks, deterministic fixtures, denial and constraint-violation cases, a transaction rolled back by a forced failure, property tests, and mutation testing that proves the tests notice broken code.',
+  ),
+  m(
+    '1.15',
+    'Document databases',
+    'Not applicable',
+    [],
+    'Postgres is the only database here. Revisit if a project uses MongoDB.',
+  ),
+  m(
+    '1.16',
+    'Caching fundamentals',
+    'Planned',
+    [`${SRC}http/redisStore.ts`],
+    'Redis holds only the shared rate-limit counters, not a cache. Question search must never be cached across users: it would leak restricted questions.',
+    ['T-50'],
+  ),
+
+  // ---- Stage 2 ----
+  m(
+    '2.1',
+    'Logging',
+    'Partly',
+    [`${SRC}http/app.ts`, `${TEST}observability.test.ts`],
+    'pino JSON logs with a request id and redacted cookies and tokens, tested. Missing: a correlation id from the browser, log sampling and KQL queries.',
+    ['T-39'],
+  ),
+  m(
+    '2.2',
+    'Telemetry and tracing',
+    'Partly',
+    [`${SRC}http/metrics.ts`, `${TEST}observability.test.ts`],
+    'Prometheus-style metrics behind a bearer token. No traces, spans or Application Insights.',
+    ['T-39'],
+  ),
+  m(
+    '2.3',
+    'Health checks and alerting',
+    'Partly',
+    [`${SRC}http/app.ts`, `${TEST}observability.test.ts`],
+    'Liveness and readiness endpoints. No SLOs, alert rules or runbooks.',
+    ['T-40'],
+  ),
+  m(
+    '2.4',
+    'Resilience',
+    'Partly',
+    [`${SRC}server.ts`, `${SRC}db/prisma.ts`, `${TEST}ops.test.ts`],
+    'A database statement timeout, graceful shutdown, and a rate limiter that fails open when Redis is down. No retries with backoff, circuit breaker or per-call timeouts.',
+    ['T-41'],
+  ),
+  m(
+    '2.5',
+    'Idempotency',
+    'Planned',
+    [`${TEST}duplicates.concurrency.test.ts`],
+    'A lock stops two identical submissions at the same moment, but there are no idempotency keys, so a retry after a successful create is probably refused as a duplicate of itself. To confirm and fix.',
+    ['T-42'],
+  ),
+  m(
+    '2.6',
+    'Security',
+    'Partly',
+    [
+      'docs/06-security-review.md',
+      `${TEST}security.input.test.ts`,
+      `${TEST}security.http.test.ts`,
+      'apps/web/test/security.xss.test.tsx',
+    ],
+    'A red-team pass whose findings were fixed and kept as tests: injection, CSRF, XSS, headers and access control. Missing: image and secret scanning, a threat model and PII classification.',
+    ['T-43'],
+  ),
+  m(
+    '2.7',
+    'Performance',
+    'Partly',
+    ['docs/perf.md', `${SRC}modules/questions/question.repo.ts`],
+    'Query plans and timings re-measured at 5,000 and 10,000 rows with a repeatable harness (npm run perf, scratch databases only). Single client, warm cache, cloned data: there is still no load test.',
+    ['T-44'],
+  ),
+  m(
+    '2.8',
+    'Background processing and messaging',
+    'Planned',
+    [`${SRC}modules/notifications/routes.ts`],
+    'Notifications are created inside the request that causes them. There is no queue, worker or dead-letter queue.',
+    ['T-45'],
+  ),
+  m(
+    '2.9',
+    'Scheduled and recurring work',
+    'Partly',
+    [`${SRC}maintenance.ts`],
+    'A token-purge job runs every six hours inside the API process, so two instances would both run it, and nothing notices if it stops.',
+    ['T-45'],
+  ),
+  m(
+    '2.10',
+    'Docker',
+    'Partly',
+    [`${API}Dockerfile`, 'apps/web/Dockerfile', 'compose.yaml'],
+    'Multi-stage builds, a non-root user, a health check and a one-shot migrate image. No image tagging scheme or image scanning.',
+    ['T-46'],
+  ),
+  m(
+    '2.11',
+    'CI/CD',
+    'Partly',
+    ['.github/workflows/ci.yml'],
+    'Lint, type check, tests against a Postgres service, builds, a dependency audit, browser tests and weekly mutation testing; the pull requests for T-28 and T-30 ran green on GitHub. No image build, migration stage, deployment or promotion.',
+    ['T-46'],
+  ),
+  m(
+    '2.12',
+    'File processing and reporting',
+    'Partly',
+    [`${SRC}http/csv.ts`, `${SRC}modules/admin/audit.ts`],
+    'A capped CSV export that neutralises spreadsheet formulas. No file upload, import or asynchronous reports.',
+    ['T-48'],
+  ),
+  m(
+    '2.13',
+    'Notifications and email',
+    'Partly',
+    [`${SRC}modules/notifications/routes.ts`],
+    'In-app notifications with read state that hold ids, not copies of the content. No email, preferences or digests.',
+    ['T-49'],
+  ),
+  m(
+    '2.14',
+    'Real-time',
+    'Planned',
+    [],
+    'Nothing is pushed to the browser; notifications are fetched.',
+    ['T-49'],
+  ),
+  m(
+    '2.15',
+    'Webhooks and third-party integration',
+    'Planned',
+    [],
+    'No outbound or inbound webhooks.',
+    ['T-51'],
+  ),
+  m(
+    '2.16',
+    'Azure identity and secrets',
+    'Planned',
+    [`${SRC}config/env.ts`],
+    'Secrets come from environment variables, and the API refuses placeholder secrets when cookies are secure. No managed identity or Key Vault.',
+    ['T-35', 'T-47'],
+  ),
+  m(
+    '2.17',
+    'Azure compute and data',
+    'Planned',
+    ['compose.yaml'],
+    'Runs on Docker Compose with a Postgres container. No Azure hosting.',
+    ['T-47'],
+  ),
+  m(
+    '2.18',
+    'Azure storage and edge',
+    'Planned',
+    ['deploy/Caddyfile'],
+    'An optional Caddy profile terminates TLS. No blob storage, CDN, gateway or private networking.',
+    ['T-47'],
+  ),
+
+  // ---- Stage 3 ----
+  m(
+    '3.1',
+    'Distributed systems',
+    'Planned',
+    ['docs/02-technology-selection.md'],
+    'One process and one database. What breaks with three replicas (per-process rate limits, in-process jobs, clock skew on token expiry) is not yet written down.',
+    ['T-52'],
+  ),
+  m(
+    '3.2',
+    'Event-driven architecture',
+    'Planned',
+    [],
+    'No events or messaging; audit events are written directly in the same transaction.',
+    ['T-52'],
+  ),
+  m(
+    '3.3',
+    'Data architecture',
+    'Partly',
+    ['docs/02-technology-selection.md', 'docs/03-architecture.md'],
+    'Department visibility is enforced in the data tier and the decision is recorded, including why row-level security was deferred. No analytics separation or tenant-isolation alternatives written up.',
+    ['T-52'],
+  ),
+  m(
+    '3.4',
+    'Scalability',
+    'Planned',
+    ['docs/perf.md'],
+    'Not designed for scale-out yet: state is in the database, but rate limits and jobs are per process.',
+    ['T-52'],
+  ),
+  m(
+    '3.5',
+    'Availability and disaster recovery',
+    'Partly',
+    ['scripts/backup.sh', 'scripts/restore.sh'],
+    'Backup and restore scripts exist. No RTO or RPO, and a restore has not been rehearsed and timed.',
+    ['T-52'],
+  ),
+  m(
+    '3.6',
+    'Security architecture',
+    'Partly',
+    ['docs/06-security-review.md'],
+    'Ranked loopholes with a status for each. No STRIDE threat model or trust-boundary diagram.',
+    ['T-43'],
+  ),
+  m(
+    '3.7',
+    'Decomposition and integration',
+    'Partly',
+    ['docs/02-technology-selection.md', 'apps/web/src/features/how-it-works/decisions.ts'],
+    'The modular-monolith choice is recorded with reasons and costs. No written comparison with microservices or a team-topology argument.',
+    ['T-52'],
+  ),
+  m(
+    '3.8',
+    'Migration and modernization',
+    'Planned',
+    [],
+    'There is no legacy system to migrate; a plan for importing existing question spreadsheets is not written.',
+    ['T-52'],
+  ),
+  m(
+    '3.9',
+    'Trade-offs and leadership',
+    'Partly',
+    ['apps/web/src/features/how-it-works/decisions.ts', 'docs/02-technology-selection.md'],
+    'More than fifty decisions recorded as chosen, why, instead of, and cost. No mentoring record or module estimate yet.',
+    ['T-53'],
+  ),
+];
+
+export const countByStatus = (): Record<Status201, number> => {
+  const c: Record<Status201, number> = { Built: 0, Partly: 0, Planned: 0, 'Not applicable': 0 };
+  for (const x of MODULES_201) c[x.status]++;
+  return c;
+};
+
+/** The mind map for the 201 tab: counts per stage, built from the same rows as the table, so it cannot drift from it. */
+export const mindMap201 = (): MindMapData => ({
+  center: '201 path',
+  branches: STAGES_201.map(({ stage, title }) => {
+    const rows = MODULES_201.filter((x) => x.stage === stage);
+    const n = (st: Status201) => rows.filter((x) => x.status === st).length;
+    return {
+      title: `Stage ${stage} · ${title}`,
+      leaves: [
+        { text: `Built ${n('Built')} of ${rows.length}` },
+        { text: `Partly ${n('Partly')}` },
+        { text: `Planned ${n('Planned')}` },
+        ...(n('Not applicable') > 0 ? [{ text: `Not applicable ${n('Not applicable')}` }] : []),
+      ],
+    };
+  }),
+});

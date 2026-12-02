@@ -11,7 +11,7 @@ cp .env.example .env                 # defaults work as-is for local use
 docker compose up -d --build         # database + API + web
 ```
 
-Open **http://localhost:3000** and sign in. The first start migrates the database and seeds about 1,500 questions.
+Open **http://localhost:3000** and sign in. The first start migrates the database and seeds about 1,640 questions: about 1,500 demo questions plus 129 interview questions for the React to Full Stack 201 path (three per module, tagged with a **Learning module** you can filter by). An already-seeded database can add them without a reset: `npm run seed:learning -w @qb/api` (safe to run again).
 
 | Name            | Account                          | Role                                                     |
 | --------------- | -------------------------------- | -------------------------------------------------------- |

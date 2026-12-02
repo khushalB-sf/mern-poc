@@ -2,6 +2,7 @@ import { DEMO_ACCOUNTS, DEMO_CLIENTS, type DemoClient } from '../auth/demoAccoun
 import type { FlowStep } from './Flow';
 import { Code } from './Flow';
 import type { MindMapData } from './MindMap';
+import { mindMap201 } from './path201';
 
 // Every statement here describes apps/api: keep it in step with the code it names.
 
@@ -667,6 +668,7 @@ const holders = (client: DemoClient) =>
 
 /** One mind map per tab. The grants map is built from the demo accounts, so it cannot drift from them. */
 export const MIND_MAPS: Record<string, MindMapData> = {
+  path201: mindMap201(),
   features: {
     center: 'One click',
     branches: [

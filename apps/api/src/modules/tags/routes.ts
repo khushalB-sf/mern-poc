@@ -4,6 +4,8 @@ import type { Db } from '../../db/prisma.js';
 import { requireAuth } from '../auth/middleware.js';
 import { filterTechnologyIds, orphanTagIds } from './tags.js';
 
+const NATURAL = new Intl.Collator('en', { numeric: true }).compare;
+
 export function tagRoutes(db: Db, config: Config, limit: RequestHandler) {
   const router = Router();
   router.use(requireAuth(db, config), limit);
@@ -14,6 +16,10 @@ export function tagRoutes(db: Db, config: Config, limit: RequestHandler) {
       orderBy: { name: 'asc' },
       include: { tags: { orderBy: { label: 'asc' } } },
     });
+
+    // The database sorts labels as text, which puts "1.10 ..." before "1.2 ..." (the 201 module tags). Compare the
+    // numbers as numbers instead. Plain words ("Junior", "React") sort exactly as before.
+    for (const c of categories) c.tags.sort((a, b) => NATURAL(a.label, b.label));
 
     // ?for=filter: archived tags are dropped, and Technology is narrowed to the caller's departments
     // (admins: all), so a Python/AI-ML reviewer is not offered React.
