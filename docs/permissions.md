@@ -64,6 +64,65 @@ A soft-deleted question, or one in a soft-deleted department, is invisible to **
 | REVIEWER | pending | yes | pending questions written by others |
 | ADMIN | approved (needs no review) | no | every pending question |
 
+## Every route and who may reach it
+
+Declared in `apps/api/src/policy/routes.ts`. A test fails when a route is missing here, and the sweeps in `policy.sweep.test.ts` run over these classes.
+
+| Route | Access |
+|---|---|
+| `GET /api/health` | public |
+| `GET /api/health/live` | public |
+| `GET /api/health/ready` | public |
+| `GET /api/metrics` | public |
+| `GET /api/openapi.json` | public |
+| `GET /api/docs` | public |
+| `GET /api/docs/init.js` | public |
+| `POST /api/auth/login` | public |
+| `POST /api/auth/refresh` | public |
+| `POST /api/auth/logout` | public |
+| `GET /api/auth/me` | session |
+| `GET /api/tags` | session |
+| `GET /api/departments` | department-list |
+| `GET /api/questions` | department-list |
+| `GET /api/questions/summary` | department-list |
+| `GET /api/notifications` | session |
+| `POST /api/notifications/read` | session |
+| `GET /api/questions/:id` | department-item |
+| `GET /api/questions/:id/history` | department-item |
+| `POST /api/questions` | department-create |
+| `PATCH /api/questions/:id` | department-item |
+| `DELETE /api/questions/:id` | department-item |
+| `POST /api/questions/:id/review` | department-item |
+| `GET /api/admin/users` | admin |
+| `POST /api/admin/users` | admin |
+| `PATCH /api/admin/users/:id` | admin |
+| `DELETE /api/admin/users/:id` | admin |
+| `POST /api/admin/users/:id/restore` | admin |
+| `PUT /api/admin/users/:id/departments` | admin |
+| `GET /api/admin/departments` | admin |
+| `POST /api/admin/departments` | admin |
+| `PATCH /api/admin/departments/:id` | admin |
+| `DELETE /api/admin/departments/:id` | admin |
+| `GET /api/admin/departments/:id/impact` | admin |
+| `POST /api/admin/departments/:id/restore` | admin |
+| `GET /api/admin/deleted-questions` | admin |
+| `GET /api/admin/tag-categories` | admin |
+| `POST /api/admin/tag-categories/:slug/tags` | admin |
+| `PATCH /api/admin/tags/:id` | admin |
+| `POST /api/admin/tags/:id/archive` | admin |
+| `POST /api/admin/tags/:id/restore` | admin |
+| `GET /api/admin/audit` | admin |
+| `GET /api/admin/audit/export` | admin |
+| `POST /api/admin/questions/:id/restore` | admin |
+| `GET /api/admin/departments/:id/technologies` | admin |
+| `POST /api/admin/departments/:id/technologies` | admin |
+| `DELETE /api/admin/departments/:id/technologies/:id` | admin |
+| `POST /api/admin/departments/:id/technologies/:id/restore` | admin |
+| `PATCH /api/admin/technologies/:id` | admin |
+| `GET /api/admin/technologies/other` | admin |
+| `POST /api/admin/technologies/:id/archive` | admin |
+| `POST /api/admin/technologies/:id/restore` | admin |
+
 ## Not authorization, so not in the policy
 
 The user module keeps two **data invariants** about the *target* of an admin action: the last active admin cannot be removed, and you cannot change your own role. They are about what the data must look like afterwards, not about what the caller may see.

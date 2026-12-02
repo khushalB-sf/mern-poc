@@ -11,6 +11,7 @@ import {
   type Actor,
   type Denial,
 } from '../src/policy/index.js';
+import { ROUTE_ACCESS } from '../src/policy/routes.js';
 
 const ROLES = ['USER', 'AUTHOR', 'REVIEWER', 'ADMIN'] as const;
 const STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
@@ -90,6 +91,14 @@ export function describePolicy(): string {
       }[reviewQueue(a)];
       return `| ${role} | ${createdApproved(a) ? 'approved (needs no review)' : 'pending'} | ${editNeedsReview(a) ? 'yes' : 'no'} | ${q} |`;
     }),
+    '',
+    '## Every route and who may reach it',
+    '',
+    'Declared in `apps/api/src/policy/routes.ts`. A test fails when a route is missing here, and the sweeps in `policy.sweep.test.ts` run over these classes.',
+    '',
+    '| Route | Access |',
+    '|---|---|',
+    ...Object.entries(ROUTE_ACCESS).map(([route, access]) => `| \`${route}\` | ${access} |`),
     '',
     '## Not authorization, so not in the policy',
     '',
