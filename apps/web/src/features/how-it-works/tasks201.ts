@@ -181,4 +181,50 @@ export const TASKS_201: Task201[] = [
     pr: { number: 2, url: `${REPO}/pull/2` },
     record: 'docs/201/T-30-cursor-pagination.md',
   },
+  {
+    ticket: 'UNT-T56798',
+    id: 'T-32',
+    title: 'Expand-and-contract drill: finish the client → department API rename (201 1.7, 1.3)',
+    modules: ['1.7', '1.3', '2.11'],
+    did: [
+      'Phase 1 (expand): the API accepted and returned both names: /departments next to /clients, departmentId next to clientId, department next to client. The 698 existing tests passed untouched.',
+      'Phase 2 (migrate): the web app moved to the new names only; an old ?clientId= bookmark still works.',
+      'Phase 3 (contract): the old names were marked deprecated (a Deprecation header and a counter), the browser journeys proved the web sent none, then they were removed.',
+      'Wrote docs/runbook-migrations.md (reversible vs forward-only, a migration failing halfway, deploy order) and a CI check that applies the next migrations to a database that has rows.',
+    ],
+    decisions: [
+      {
+        choice: 'Three deployable steps (expand, migrate, contract) instead of one rename.',
+        why: 'An API is a promise to callers you cannot see (an old browser tab, a bookmark). Each step can be reverted until the last one.',
+      },
+      {
+        choice: 'A request that sends both the old and the new name is a 400.',
+        why: 'Preferring one would hide a bug in the caller, and the form maps server errors back to fields by key, so each name is validated as it was sent.',
+      },
+      {
+        choice: 'The audit log keeps the old spelling (clientId, USER_CLIENTS_CHANGED).',
+        why: 'It is append-only, so old rows can never be rewritten, and two spellings would otherwise be needed in the viewer for ever. A test pins it.',
+      },
+      {
+        choice:
+          'Each old/new route pair is registered as two routes, not one route with two paths.',
+        why: 'The route-manifest test counts an array-path route once, so the security sweeps would have covered only one spelling.',
+      },
+      {
+        choice: 'The ?clientId= address-bar fallback in the web app stays for good.',
+        why: 'A URL is a promise to a person: bookmarks outlive every bundle, and reading one more name costs one line.',
+      },
+    ],
+    before: [
+      'The database said department; the API said client (/clients, clientId, client, clients), so every newcomer had to learn that client means department.',
+      'There was no written way to change a public contract or a table without an outage, and nothing checked that a migration works on a database that has rows.',
+    ],
+    after: [
+      'The product, database, server and API all say department. Only the append-only audit log keeps the old words.',
+      'The runbook was checked on a real Postgres: a failed Prisma migration leaves earlier statements applied, and NOT NULL with no default passes on an empty table but fails on a row.',
+      'The migration check is green for a safe migration and red for an unsafe one.',
+    ],
+    pr: { number: 5, url: `${REPO}/pull/5` },
+    record: 'docs/201/T-32-expand-and-contract.md',
+  },
 ];
