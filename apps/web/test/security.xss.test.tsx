@@ -42,7 +42,7 @@ describe('XSS: hostile data is shown as text', () => {
         body: page([
           question({
             text: evil,
-            client: { id: 'c1', name: evil },
+            department: { id: 'c1', name: evil },
             author: { id: 'u9', name: evil },
           }),
         ]),
@@ -118,18 +118,18 @@ describe('XSS: hostile data is shown as text', () => {
             name: evil,
             role: 'USER',
             active: true,
-            clients: [{ id: 'c1', name: evil }],
+            departments: [{ id: 'c1', name: evil }],
           },
         ],
       },
     },
-    'GET /api/admin/clients': {
+    'GET /api/admin/departments': {
       body: { items: [{ id: 'c1', name: evil, description: evil, userCount: 1 }] },
     },
-    'GET /api/admin/clients?deleted=true': {
+    'GET /api/admin/departments?deleted=true': {
       body: { items: [{ id: 'c2', name: evil, description: evil, userCount: 0 }] },
     },
-    'GET /api/admin/clients/c1/technologies': {
+    'GET /api/admin/departments/c1/technologies': {
       body: {
         active: [
           { id: 't1', value: 'x', label: evil, archived: false, questionCount: 1, shared: false },
@@ -214,7 +214,7 @@ describe('session and navigation safety', () => {
       },
       'GET /api/questions': { body: page([]) },
       'GET /api/tags': { body: { categories: [] } },
-      'GET /api/clients': { body: { items: [] } },
+      'GET /api/departments': { body: { items: [] } },
     });
     const { router } = renderApp(
       '/login?from=https://evil.example&redirect=//evil.example&next=/admin/users',
@@ -238,7 +238,7 @@ describe('session and navigation safety', () => {
       },
       'GET /api/questions': { body: page([]) },
       'GET /api/tags': { body: { categories: [] } },
-      'GET /api/clients': { body: { items: [] } },
+      'GET /api/departments': { body: { items: [] } },
     });
     localStorage.clear();
     sessionStorage.clear();

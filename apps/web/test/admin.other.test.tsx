@@ -16,10 +16,10 @@ const t = (over: Record<string, unknown>) => ({
 const base = {
   ...baseHandlers,
   'GET /api/auth/me': { body: { user: adminUser } },
-  'GET /api/admin/clients': {
+  'GET /api/admin/departments': {
     body: { items: [{ id: 'c1', name: 'Python', description: null, userCount: 2 }] },
   },
-  'GET /api/admin/clients?deleted=true': { body: { items: [] } },
+  'GET /api/admin/departments?deleted=true': { body: { items: [] } },
   'GET /api/admin/technologies/other': {
     body: {
       active: [t({})],
@@ -53,7 +53,7 @@ describe('"Other" technologies on the Departments page', () => {
   it('adds one to a department by choosing the department', async () => {
     const calls = mockApi({
       ...base,
-      'POST /api/admin/clients/c1/technologies': {
+      'POST /api/admin/departments/c1/technologies': {
         status: 201,
         body: { technology: { id: 'g1', label: 'Go', created: false } },
       },
@@ -66,7 +66,7 @@ describe('"Other" technologies on the Departments page', () => {
     await userEvent.click(add);
     expect(await screen.findByText('Added Go to Python')).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({
-      path: '/api/admin/clients/c1/technologies',
+      path: '/api/admin/departments/c1/technologies',
       body: { label: 'Go' },
     });
   });

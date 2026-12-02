@@ -14,13 +14,13 @@ const admin = {
 describe('restore: departments', () => {
   const handlers = {
     ...admin,
-    'GET /api/admin/clients?deleted=true': {
+    'GET /api/admin/departments?deleted=true': {
       body: { items: [{ id: 'c9', name: 'Initech', description: null, userCount: 0 }] },
     },
-    'GET /api/admin/clients': {
+    'GET /api/admin/departments': {
       body: { items: [{ id: 'c1', name: 'Acme', description: null, userCount: 3 }] },
     },
-    'GET /api/admin/clients/c1/impact': { body: { questions: 42, pending: 7, users: 3 } },
+    'GET /api/admin/departments/c1/impact': { body: { questions: 42, pending: 7, users: 3 } },
   };
 
   it('the delete dialog says how many questions are hidden', async () => {
@@ -35,7 +35,7 @@ describe('restore: departments', () => {
   it('lists deleted departments and restores one', async () => {
     const calls = mockApi({
       ...handlers,
-      'POST /api/admin/clients/c9/restore': {
+      'POST /api/admin/departments/c9/restore': {
         body: { client: { id: 'c9', name: 'Initech', description: null, userCount: 0 } },
       },
     });
@@ -45,7 +45,7 @@ describe('restore: departments', () => {
     await userEvent.click(within(list).getByRole('button', { name: 'Restore Initech' }));
     expect(await screen.findByText('Restored department Initech')).toBeInTheDocument();
     expect(
-      calls.some((c) => c.method === 'POST' && c.path === '/api/admin/clients/c9/restore'),
+      calls.some((c) => c.method === 'POST' && c.path === '/api/admin/departments/c9/restore'),
     ).toBe(true);
   });
 });

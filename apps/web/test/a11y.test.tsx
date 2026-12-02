@@ -15,7 +15,7 @@ async function violations(container: HTMLElement) {
 const restricted = question({
   id: 'q2',
   text: 'How does Acme ship?',
-  client: { id: 'c1', name: 'Acme' },
+  department: { id: 'c1', name: 'Acme' },
 });
 const signedOut = {
   'GET /api/auth/me': { status: 401, body: { error: { code: 'UNAUTHENTICATED', message: 'x' } } },

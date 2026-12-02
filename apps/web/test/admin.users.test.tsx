@@ -8,22 +8,22 @@ const adminUser = { id: 'a1', email: 'ada@x.dev', name: 'Ada Admin', role: 'ADMI
 const acme = { id: 'c1', name: 'Acme' };
 const globex = { id: 'c2', name: 'Globex' };
 const rows = [
-  { ...adminUser, active: true, clients: [] },
+  { ...adminUser, active: true, departments: [] },
   {
     id: 'u1',
     email: 'a@x.dev',
     name: 'Alice Author',
     role: 'AUTHOR',
     active: true,
-    clients: [acme],
+    departments: [acme],
   },
-  { id: 'u2', email: 'u@x.dev', name: 'Una User', role: 'USER', active: true, clients: [] },
+  { id: 'u2', email: 'u@x.dev', name: 'Una User', role: 'USER', active: true, departments: [] },
 ];
 const handlers = {
   ...baseHandlers,
   'GET /api/auth/me': { body: { user: adminUser } },
   'GET /api/admin/users': { body: { items: rows } },
-  'GET /api/admin/clients': {
+  'GET /api/admin/departments': {
     body: {
       items: [
         { ...acme, userCount: 1 },
@@ -97,7 +97,9 @@ describe('admin users page', () => {
   it('editing only the departments sends just the PUT', async () => {
     const calls = mockApi({
       ...handlers,
-      'PUT /api/admin/users/u1/clients': { body: { user: { ...rows[1], clients: [globex] } } },
+      'PUT /api/admin/users/u1/departments': {
+        body: { user: { ...rows[1], departments: [globex] } },
+      },
     });
     renderApp('/admin/users');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Alice Author' }));
@@ -108,7 +110,7 @@ describe('admin users page', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved Alice Author')).toBeInTheDocument();
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([
-      { method: 'PUT', path: '/api/admin/users/u1/clients', body: { clientIds: ['c2'] } },
+      { method: 'PUT', path: '/api/admin/users/u1/departments', body: { departmentIds: ['c2'] } },
     ]);
   });
 
@@ -180,7 +182,7 @@ describe('admin users page', () => {
                   name: 'Ria Reviewer',
                   role: 'REVIEWER',
                   active: true,
-                  clients: [acme],
+                  departments: [acme],
                 },
               },
             },
@@ -207,7 +209,7 @@ describe('admin users page', () => {
       email: 'r@x.dev',
       password: 'Passw0rd!1',
       role: 'REVIEWER',
-      clientIds: ['c1'],
+      departmentIds: ['c1'],
     });
   });
 
@@ -280,7 +282,7 @@ describe('admin users page', () => {
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'false');
     await waitFor(() => expect(lastUsersCall()).toContain('active=false'));
     await userEvent.selectOptions(screen.getByLabelText('Department'), 'c1');
-    await waitFor(() => expect(lastUsersCall()).toContain('clientId=c1'));
+    await waitFor(() => expect(lastUsersCall()).toContain('departmentId=c1'));
     await waitFor(() => expect(lastUsersCall()).toContain('role=REVIEWER'));
 
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));

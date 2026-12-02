@@ -35,7 +35,7 @@ export const question = (over: Record<string, unknown> = {}) => ({
   id: 'q1',
   text: 'How would you design a rate limiter?',
   answerNotes: 'Token bucket.',
-  client: null,
+  department: null,
   tags: [{ category: 'technology', value: 'nodejs' }],
   author: { id: 'u1', name: 'Alice Author' },
   status: 'APPROVED',
@@ -93,5 +93,5 @@ export const signedIn = { 'GET /api/auth/me': { body: { user: USER } } };
 export const baseHandlers: Handlers = {
   ...signedIn,
   'GET /api/tags': { body: { categories: CATEGORIES } },
-  'GET /api/clients': { body: { items: [{ id: 'c1', name: 'Acme' }] } },
+  'GET /api/departments': { body: { items: [{ id: 'c1', name: 'Acme' }] } },
 };

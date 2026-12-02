@@ -247,7 +247,7 @@ export const FEATURE_JOURNEYS: Record<string, Journey> = {
     ],
     links: [
       {
-        go: [2, 'Request', 'POST /api/admin/clients/:id/technologies'],
+        go: [2, 'Request', 'POST /api/admin/departments/:id/technologies'],
         back: [7, 'Reply', '200 + the updated department'],
       },
       {
@@ -282,7 +282,7 @@ export const FEATURE_JOURNEYS: Record<string, Journey> = {
     ],
     links: [
       {
-        go: [2, 'Requests', 'GET …/impact, then DELETE /api/admin/clients/:id'],
+        go: [2, 'Requests', 'GET …/impact, then DELETE /api/admin/departments/:id'],
         back: [7, 'Reply', '200 (restore: POST …/restore)'],
       },
       {

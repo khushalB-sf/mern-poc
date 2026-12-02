@@ -3,7 +3,7 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link } from 'react-router';
 import { z } from 'zod';
-import type { Client, TagCategory } from '../../shared/api/types';
+import type { DepartmentRef, TagCategory } from '../../shared/api/types';
 import { Button, buttonClass } from '../../shared/ui/Button';
 import { SelectField, TextAreaField } from '../../shared/ui/Field';
 import { TagPicker } from './components/TagPicker';
@@ -21,7 +21,7 @@ export const formSchema = z.object({
     .string()
     .max(NOTES_MAX, `Keep the notes under ${NOTES_MAX.toLocaleString()} characters`),
   tags: z.array(z.string()),
-  clientId: z.string(),
+  departmentId: z.string(),
 });
 export type FormValues = z.infer<typeof formSchema>;
 
@@ -29,9 +29,9 @@ interface Props {
   mode: 'create' | 'edit';
   defaultValues: FormValues;
   categories: TagCategory[];
-  clients: Client[];
+  departments: DepartmentRef[];
   /** In edit mode the department is fixed; show it instead of a picker. */
-  lockedClientName?: string | null | undefined;
+  lockedDepartmentName?: string | null | undefined;
   submitting: boolean;
   formError?: string | undefined;
   /** Shown under the form error, e.g. a button that fixes it. */
@@ -48,8 +48,8 @@ export function QuestionForm({
   mode,
   defaultValues,
   categories,
-  clients,
-  lockedClientName,
+  departments,
+  lockedDepartmentName,
   submitting,
   formError,
   formAction,
@@ -75,13 +75,17 @@ export function QuestionForm({
     }
   }, [serverErrors, setError]);
 
-  const clientId = watch('clientId');
+  const departmentId = watch('departmentId');
   // Technologies follow the department: a department question offers only its own, a global one any.
   const technologies = useMemo(() => {
-    const list = clientId ? clients.find((c) => c.id === clientId)?.technologies : undefined;
+    const list = departmentId
+      ? departments.find((c) => c.id === departmentId)?.technologies
+      : undefined;
     return list ? new Set(list) : null;
-  }, [clientId, clients]);
-  const departmentName = clientId ? clients.find((c) => c.id === clientId)?.name : undefined;
+  }, [departmentId, departments]);
+  const departmentName = departmentId
+    ? departments.find((c) => c.id === departmentId)?.name
+    : undefined;
 
   // Choosing another department drops technologies it doesn't have (create only; edit keeps the department).
   useEffect(() => {
@@ -131,25 +135,25 @@ export function QuestionForm({
       />
 
       {mode === 'create'
-        ? clients.length > 0 && (
+        ? departments.length > 0 && (
             <SelectField
               label="Who can see this question?"
               hint="Questions for a department are visible only to people with access to that department. This can't be changed later."
-              error={errors.clientId?.message}
-              {...register('clientId')}
+              error={errors.departmentId?.message}
+              {...register('departmentId')}
             >
               <option value="">Everyone</option>
-              {clients.map((c) => (
+              {departments.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} only
                 </option>
               ))}
             </SelectField>
           )
-        : lockedClientName && (
+        : lockedDepartmentName && (
             <p className="rounded-lg bg-restricted-bg px-3 py-2.5 text-sm text-restricted-ink">
-              This question is restricted to {lockedClientName}. A question's department can't be
-              changed after it is added.
+              This question is restricted to {lockedDepartmentName}. A question's department can't
+              be changed after it is added.
             </p>
           )}
 

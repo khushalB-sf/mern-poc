@@ -125,7 +125,7 @@ export function AdminUsersPage() {
   const [editing, setEditing] = useState<AdminUser | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const filtered =
-    q !== '' || filters.role !== '' || filters.active !== '' || filters.clientId !== '';
+    q !== '' || filters.role !== '' || filters.active !== '' || filters.departmentId !== '';
   const clear = () => {
     setTyped('');
     setFilters(NO_USER_FILTERS);
@@ -183,8 +183,8 @@ export function AdminUsersPage() {
         </FilterSelect>
         <FilterSelect
           label="Department"
-          value={filters.clientId}
-          onChange={(v) => setFilters({ ...filters, clientId: v })}
+          value={filters.departmentId}
+          onChange={(v) => setFilters({ ...filters, departmentId: v })}
         >
           <option value="">All departments</option>
           {departments.data?.map((d) => (
@@ -252,7 +252,7 @@ export function AdminUsersPage() {
                   {u.role === 'ADMIN' ? (
                     <span className="text-ink-soft">All departments</span>
                   ) : (
-                    u.clients.map((c) => c.name).join(', ') || 'None'
+                    u.departments.map((c) => c.name).join(', ') || 'None'
                   )}
                 </td>
                 <td className={CELL}>

@@ -23,7 +23,7 @@ export function TagChip({ category, label }: { category: string; label: string }
   );
 }
 
-/** The one amber element in the interface: access to this question depends on a client grant. */
+/** The one amber element in the interface: access to this question depends on a department grant. */
 export function ClientBadge({ name }: { name: string }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-restricted-bg px-2.5 py-0.5 text-xs font-medium text-restricted-ink">

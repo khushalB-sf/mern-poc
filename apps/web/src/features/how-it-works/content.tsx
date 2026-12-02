@@ -277,10 +277,10 @@ export const OPERATIONS: OperationFlow[] = [
         detail: (
           <>
             A strict schema checks the query string: <Code>q</Code> (the search text) up to 200
-            characters, <Code>tags</Code>, <Code>clientId</Code>, <Code>limit</Code> 1 to 50, and{' '}
-            <Code>cursor</Code> (continue after the last question of the previous page). A cursor
-            that is malformed, or that belongs to a different kind of search, is refused. The older{' '}
-            <Code>offset</Code> still works but is deprecated, and sending both is refused.
+            characters, <Code>tags</Code>, <Code>departmentId</Code>, <Code>limit</Code> 1 to 50,
+            and <Code>cursor</Code> (continue after the last question of the previous page). A
+            cursor that is malformed, or that belongs to a different kind of search, is refused. The
+            older <Code>offset</Code> still works but is deprecated, and sending both is refused.
           </>
         ),
         fail: '400 VALIDATION_ERROR',
@@ -300,9 +300,9 @@ export const OPERATIONS: OperationFlow[] = [
         detail: (
           <>
             <Code>visible(actor)</Code> (the rule that decides which rows you may see) AND the
-            optional client filter AND the full-text match AND the tag groups. Full-text search uses
-            a lookup structure that makes text search fast. A <Code>clientId</Code> you hold no
-            grant for just returns nothing.
+            optional department filter AND the full-text match AND the tag groups. Full-text search
+            uses a lookup structure that makes text search fast. A <Code>departmentId</Code> you
+            hold no grant for just returns nothing.
           </>
         ),
       },
@@ -372,18 +372,18 @@ export const OPERATIONS: OperationFlow[] = [
         detail: (
           <>
             Only Author or Admin may create. Then the body is checked: text 1 to 1000 characters,
-            notes up to 10,000, at most 30 tags, optional <Code>clientId</Code>, optional{' '}
+            notes up to 10,000, at most 30 tags, optional <Code>departmentId</Code>, optional{' '}
             <Code>confirmNotDuplicate</Code>.
           </>
         ),
         fail: '403 FORBIDDEN · 400 VALIDATION_ERROR',
       },
       {
-        title: 'Grant check for the chosen client',
+        title: 'Grant check for the chosen department',
         detail: (
           <>
-            Looks up <Code>department_grant</Code> for you and that client (a client is a
-            department). A client you are not granted looks exactly like one that does not exist.
+            Looks up <Code>department_grant</Code> for you and that department. A department you are
+            not granted looks exactly like one that does not exist.
           </>
         ),
         fail: '404 NOT_FOUND',
@@ -443,8 +443,8 @@ export const OPERATIONS: OperationFlow[] = [
         detail: (
           <>
             Only <Code>text</Code>, <Code>answerNotes</Code> and <Code>tags</Code> are accepted, and
-            at least one. <Code>clientId</Code> is not in the schema, so a question’s client can
-            never change.
+            at least one. <Code>departmentId</Code> is not in the schema, so a question’s department
+            can never change.
           </>
         ),
         fail: '400 VALIDATION_ERROR',
@@ -591,7 +591,7 @@ export const STATUS_ROWS: { status: string; code: string; from: string; meaning:
     code: 'NOT_FOUND',
     from: 'The service and the SQL',
     meaning:
-      'Missing, or hidden from you: the two look the same. Also used for a client you hold no grant for.',
+      'Missing, or hidden from you: the two look the same. Also used for a department you hold no grant for.',
   },
   {
     status: '409',
@@ -962,7 +962,7 @@ export const MIND_MAPS: Record<string, MindMapData> = {
         title: 'Create',
         leaves: [
           { text: 'Role gate, then Zod' },
-          { text: 'Grant check for the client' },
+          { text: 'Grant check for the department' },
           { text: 'Duplicate check on visible rows' },
           { text: 'Insert and audit in one transaction' },
         ],
@@ -971,7 +971,7 @@ export const MIND_MAPS: Record<string, MindMapData> = {
         title: 'Edit',
         leaves: [
           { text: 'Visible first, then role' },
-          { text: 'Client can never change' },
+          { text: 'Department can never change' },
           { text: 'Diff, update, audit' },
         ],
       },

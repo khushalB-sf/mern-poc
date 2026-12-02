@@ -14,7 +14,7 @@ const tag = fc.stringMatching(/^[a-z]{1,8}:[a-z0-9-]{1,10}$/);
 const filters: fc.Arbitrary<Filters> = fc.record({
   q: fc.string({ maxLength: 40 }),
   tags: fc.uniqueArray(tag, { maxLength: 6 }).map((t) => [...t].sort()),
-  clientId: fc.oneof(fc.constant(''), fc.uuid()),
+  departmentId: fc.oneof(fc.constant(''), fc.uuid()),
   status: fc.constantFrom('', ...STATUSES),
   mine: fc.boolean(),
   // Opaque to the browser: any URL-safe text, or '' for the first page.
@@ -49,7 +49,7 @@ describe('filters <-> URL', () => {
         expect(q.get('limit')).toBe(String(PAGE_SIZE));
         expect(q.has('offset')).toBe(false); // deprecated: never sent, so it can never clash with the cursor
         expect(q.get('cursor')).toBe(f.cursor === '' ? null : f.cursor);
-        expect(q.has('clientId')).toBe(f.clientId !== '');
+        expect(q.has('departmentId')).toBe(f.departmentId !== '');
         expect(q.has('status')).toBe(f.status !== '');
         expect(q.get('q')).toBe(f.q.trim() === '' ? null : f.q.trim());
       }),

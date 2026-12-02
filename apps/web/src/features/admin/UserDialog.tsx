@@ -58,7 +58,7 @@ export function UserDialog({
   const update = useUpdateUser();
   const setDepartments = useSetUserDepartments();
   const toast = useToast();
-  const [picked, setPicked] = useState<string[]>(user?.clients.map((c) => c.id) ?? []);
+  const [picked, setPicked] = useState<string[]>(user?.departments.map((c) => c.id) ?? []);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string>();
 
@@ -103,7 +103,7 @@ export function UserDialog({
           email: v.email,
           password: v.password,
           role: v.role,
-          clientIds: picked,
+          departmentIds: picked,
         });
         toast(`Added ${created.name}`);
       } else {
@@ -112,10 +112,10 @@ export function UserDialog({
         if (v.email !== user.email) patch.email = v.email;
         if (v.active !== user.active) patch.active = v.active;
         if (v.password) patch.password = v.password; // blank = keep
-        const had = user.clients.map((c) => c.id);
+        const had = user.departments.map((c) => c.id);
         const grantsChanged = picked.length !== had.length || picked.some((c) => !had.includes(c));
         if (Object.keys(patch).length) await update.mutateAsync({ id: user.id, patch });
-        if (grantsChanged) await setDepartments.mutateAsync({ id: user.id, clientIds: picked });
+        if (grantsChanged) await setDepartments.mutateAsync({ id: user.id, departmentIds: picked });
         toast(`Saved ${v.name}`);
       }
       onClose();

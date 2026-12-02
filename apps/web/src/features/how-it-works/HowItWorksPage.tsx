@@ -100,7 +100,7 @@ function GrantsPanel() {
     <Detail>
       <div className="overflow-x-auto rounded-md border border-line bg-surface">
         <table className="w-full text-left text-sm">
-          <caption className="sr-only">Demo accounts, their role and client grants</caption>
+          <caption className="sr-only">Demo accounts, their role and department grants</caption>
           <thead>
             <tr className="border-b border-line text-ink-soft">
               <th scope="col" className={th}>

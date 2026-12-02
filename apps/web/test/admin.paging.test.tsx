@@ -11,12 +11,12 @@ const user = (i: number) => ({
   name: `User ${i}`,
   role: 'USER',
   active: true,
-  clients: [],
+  departments: [],
 });
 const base = {
   ...baseHandlers,
   'GET /api/auth/me': { body: { user: adminUser } },
-  'GET /api/admin/clients': { body: { items: [] } },
+  'GET /api/admin/departments': { body: { items: [] } },
   'GET /api/admin/users?deleted=true': { body: { items: [], nextCursor: null } },
   'GET /api/questions': { body: page([]) },
 };
@@ -43,7 +43,7 @@ describe('admin users: search and load more', () => {
       ...base,
       'GET /api/admin/users': { body: { items: [user(1), user(2)], nextCursor: null } },
       'GET /api/admin/users?q=ada': {
-        body: { items: [{ ...adminUser, active: true, clients: [] }], nextCursor: null },
+        body: { items: [{ ...adminUser, active: true, departments: [] }], nextCursor: null },
       },
     });
     renderApp('/admin/users');

@@ -8,7 +8,7 @@ const adminUser = { id: 'a1', email: 'ada@x.dev', name: 'Ada Admin', role: 'ADMI
 const handlers = {
   ...baseHandlers,
   'GET /api/auth/me': { body: { user: adminUser } },
-  'GET /api/admin/clients': {
+  'GET /api/admin/departments': {
     body: {
       items: [
         { id: 'c1', name: 'Acme', description: 'Key account', userCount: 3 },
@@ -46,7 +46,7 @@ describe('admin departments page', () => {
   it('searches by name or description, and filters by whether anyone has access', async () => {
     mockApi({
       ...handlers,
-      'GET /api/admin/clients': {
+      'GET /api/admin/departments': {
         body: {
           items: [
             { id: 'c1', name: 'Acme', description: 'Key account', userCount: 3 },
@@ -81,9 +81,9 @@ describe('admin departments page', () => {
   it('adds a department with an optional description (blank is sent as null)', async () => {
     const calls = mockApi({
       ...handlers,
-      'POST /api/admin/clients': {
+      'POST /api/admin/departments': {
         status: 201,
-        body: { client: { id: 'c3', name: 'Initech', description: 'TPS', userCount: 0 } },
+        body: { department: { id: 'c3', name: 'Initech', description: 'TPS', userCount: 0 } },
       },
     });
     renderApp('/admin/departments');
@@ -113,8 +113,8 @@ describe('admin departments page', () => {
   it('edits a department: PATCH only what changed, and clearing the description sends null', async () => {
     const calls = mockApi({
       ...handlers,
-      'PATCH /api/admin/clients/c1': {
-        body: { client: { id: 'c1', name: 'Acme', description: null, userCount: 3 } },
+      'PATCH /api/admin/departments/c1': {
+        body: { department: { id: 'c1', name: 'Acme', description: null, userCount: 3 } },
       },
     });
     renderApp('/admin/departments');
@@ -125,7 +125,7 @@ describe('admin departments page', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved Acme');
     expect(calls.find((c) => c.method === 'PATCH')).toMatchObject({
-      path: '/api/admin/clients/c1',
+      path: '/api/admin/departments/c1',
       body: { description: null },
     });
   });
@@ -133,7 +133,7 @@ describe('admin departments page', () => {
   it('renaming to an existing name shows the duplicate error in the dialog', async () => {
     mockApi({
       ...handlers,
-      'PATCH /api/admin/clients/c1': {
+      'PATCH /api/admin/departments/c1': {
         status: 409,
         body: { error: { code: 'DEPARTMENT_EXISTS', message: 'x' } },
       },
@@ -151,7 +151,7 @@ describe('admin departments page', () => {
   });
 
   it('delete asks first and says its questions are hidden; confirm sends DELETE', async () => {
-    const calls = mockApi({ ...handlers, 'DELETE /api/admin/clients/c2': { status: 204 } });
+    const calls = mockApi({ ...handlers, 'DELETE /api/admin/departments/c2': { status: 204 } });
     renderApp('/admin/departments');
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Globex' }));
     let dialog = await screen.findByRole('dialog', { name: 'Delete Globex?' });
@@ -163,15 +163,15 @@ describe('admin departments page', () => {
     dialog = await screen.findByRole('dialog', { name: 'Delete Globex?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete department' }));
     expect(await screen.findByText('Deleted department Globex')).toBeInTheDocument();
-    expect(calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/admin/clients/c2');
+    expect(calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/admin/departments/c2');
   });
 
   it('adds a department with the trimmed name', async () => {
     const calls = mockApi({
       ...handlers,
-      'POST /api/admin/clients': {
+      'POST /api/admin/departments': {
         status: 201,
-        body: { client: { id: 'c3', name: 'Initech', userCount: 0 } },
+        body: { department: { id: 'c3', name: 'Initech', userCount: 0 } },
       },
     });
     renderApp('/admin/departments');
@@ -185,7 +185,7 @@ describe('admin departments page', () => {
   it('shows a field error on a duplicate name (409)', async () => {
     mockApi({
       ...handlers,
-      'POST /api/admin/clients': {
+      'POST /api/admin/departments': {
         status: 409,
         body: { error: { code: 'DEPARTMENT_EXISTS', message: 'x' } },
       },

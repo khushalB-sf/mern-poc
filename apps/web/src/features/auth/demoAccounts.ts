@@ -1,5 +1,5 @@
 // Seeded demo users (see USERS in apps/api/src/seed/data.ts). All share SEED_PASSWORD.
-// `grants` lists the departments (the API's "clients") the user may see. Keep it in step with the seed.
+// `grants` lists the departments the user may see. Keep it in step with the seed.
 export const DEMO_CLIENTS = [
   'MERN',
   'MEAN',

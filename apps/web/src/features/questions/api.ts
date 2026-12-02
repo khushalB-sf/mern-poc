@@ -1,6 +1,6 @@
 import { apiFetch } from '../../shared/api/client';
 import type {
-  Client,
+  DepartmentRef,
   HistoryItem,
   Question,
   QuestionPage,
@@ -22,14 +22,14 @@ export const listTags = (signal?: AbortSignal, forFilter = false) =>
     signal,
   }).then((r) => r.categories);
 
-export const listClients = (signal?: AbortSignal) =>
-  apiFetch<{ items: Client[] }>('/clients', { signal }).then((r) => r.items);
+export const listMyDepartments = (signal?: AbortSignal) =>
+  apiFetch<{ items: DepartmentRef[] }>('/departments', { signal }).then((r) => r.items);
 
 export interface QuestionInput {
   text: string;
   answerNotes: string;
   tags: string[];
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   confirmNotDuplicate?: boolean;
 }
 
