@@ -143,7 +143,7 @@ async function section2() {
 
 async function section3() {
   console.log(
-    '\n## 3. Redis edge: what a request pays while the rate-limit store is unhealthy (production factory, commandTimeout 1000)',
+    '\n## 3. Redis edge: what a request pays while the rate-limit store is unhealthy (production factory: commandTimeout 250 ms and the circuit breaker; before T-41 it was 1000 ms and no breaker)',
   );
   const bh = await blackHole();
   const refused = await closedPort();
@@ -181,7 +181,9 @@ async function section3() {
   rs.srv.close();
 }
 
-await section1();
-await section2();
-await section3();
+// SECTIONS=1,3 runs only those (section 2 needs the database).
+const only = new Set((process.env.SECTIONS ?? '1,2,3').split(','));
+if (only.has('1')) await section1();
+if (only.has('2')) await section2();
+if (only.has('3')) await section3();
 process.exit(0);
