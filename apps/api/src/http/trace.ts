@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isSpanContextValid, trace } from '@opentelemetry/api';
 import type { RequestHandler } from 'express';
 
 /**
@@ -28,9 +29,18 @@ export const newTraceId = () => randomBytes(16).toString('hex');
 /**
  * Gives the request a trace id, puts it on every log line of the request and in an `X-Trace-Id` response header (for callers
  * that never sent one, such as a script). Mount it right after the request logger.
+ *
+ * With telemetry on, the HTTP instrumentation has already made the request's span from the same header (or a fresh trace when
+ * the header was missing or invalid), so the id is read from that span: the log line and the backend's operation id are then the
+ * same value by construction. With telemetry off there is no span and the header is parsed here. `@opentelemetry/api` is a
+ * no-op until an SDK registers itself, which is why importing it costs nothing when telemetry is off.
  */
 export const traceContext: RequestHandler = (req, res, next) => {
-  const traceId = parseTraceparent(req.headers.traceparent)?.traceId ?? newTraceId();
+  const span = trace.getActiveSpan()?.spanContext();
+  const traceId =
+    span && isSpanContextValid(span)
+      ? span.traceId
+      : (parseTraceparent(req.headers.traceparent)?.traceId ?? newTraceId());
   res.locals.traceId = traceId;
   res.setHeader('X-Trace-Id', traceId);
   req.log = req.log.child({ traceId });

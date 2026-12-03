@@ -65,6 +65,10 @@ services:
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # Shared rate-limit store for running more than one API process; blank keeps per-process counters.
       REDIS_URL: ${REDIS_URL:-}
+      # Tracing (T-39): `off` loads and sends nothing. `azure` needs the connection string (a secret: it holds the instrumentation key).
+      TELEMETRY: ${TELEMETRY:-off}
+      APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
+      TELEMETRY_TRACES_PER_SECOND: ${TELEMETRY_TRACES_PER_SECOND:-5}
     ports:
       # Loopback only: the browser reaches the API through nginx; direct access bypasses its limits.
       - '127.0.0.1:${API_HOST_PORT:-4000}:4000'

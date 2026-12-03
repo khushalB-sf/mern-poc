@@ -8,7 +8,7 @@ import { unauthorized } from './errors.js';
  * labels. Express forgets `req.baseUrl` once a router has finished, so each router records it as the
  * request enters (see `recordBase`) and the label is put together from that and the matched route.
  */
-const routeLabel = (req: Request, res: Response) => {
+export const routeLabel = (req: Request, res: Response) => {
   const base = (res.locals.routeBase as string | undefined) ?? '';
   const path = req.route?.path;
   if (typeof path === 'string') return `${base}${path}`.replace(/\/+$/, '') || 'unmatched';
