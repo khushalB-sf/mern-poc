@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import type { Db } from './db/prisma.js';
+import { purgeExpiredKeys } from './http/idempotency.js';
 
 const DAY = 24 * 3600 * 1000;
 const SIX_HOURS = 6 * 3600 * 1000;
@@ -20,13 +21,20 @@ export async function purgeExpiredTokens(db: Db, now = Date.now()): Promise<numb
   return tokens.count;
 }
 
-/** Runs the purge now and every six hours. The timer never keeps the process alive on shutdown. */
+/** Runs the purges now and every six hours. The timer never keeps the process alive on shutdown. */
 export function startMaintenance(db: Db, logger: Logger) {
-  const run = () =>
-    purgeExpiredTokens(db).then(
-      (n) => n > 0 && logger.info({ removed: n }, 'purged expired tokens'),
-      (err) => logger.error({ err }, 'token purge failed'),
-    );
-  void run();
-  return setInterval(() => void run(), SIX_HOURS).unref();
+  const purges = [
+    ['expired tokens', purgeExpiredTokens],
+    ['expired idempotency keys', purgeExpiredKeys],
+  ] as const;
+  const run = () => {
+    for (const [what, purge] of purges) {
+      purge(db).then(
+        (n) => n > 0 && logger.info({ removed: n }, `purged ${what}`),
+        (err) => logger.error({ err }, `purge of ${what} failed`),
+      );
+    }
+  };
+  run();
+  return setInterval(run, SIX_HOURS).unref();
 }

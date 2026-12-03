@@ -1,7 +1,9 @@
 /** Idempotency keys (T-42): a retry of a write must be safe. See docs/201/T-42-idempotency-keys.md. */
 import request from 'supertest';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import pino from 'pino';
 import { purgeExpiredKeys } from '../src/http/idempotency.js';
+import { startMaintenance } from '../src/maintenance.js';
 import {
   addQuestion,
   buildWorld,
@@ -184,5 +186,16 @@ describe('expiry', () => {
     expect(await purgeExpiredKeys(db)).toBe(1);
     const left = await db.idempotencyKey.findMany();
     expect(left.map((k) => k.key)).toEqual(['new-key-0000000002']);
+  });
+
+  it('the housekeeping timer runs it (at start, then every six hours), not only the test', async () => {
+    await post(world.users.authorA, { text: TEXT }, KEY).expect(201);
+    await expire();
+    const timer = startMaintenance(db, pino({ level: 'silent' }));
+    try {
+      await vi.waitFor(async () => expect(await db.idempotencyKey.count()).toBe(0), 5000);
+    } finally {
+      clearInterval(timer);
+    }
   });
 });
