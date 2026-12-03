@@ -99,7 +99,9 @@ UNT-T56794 Interview Question Bank – React to Full Stack 201 enhancements
         ▪ UNT-T56798 <full Zoho name> [In progress – <what is left>]
             - <detail>
 Tomorrows Plan:
-- UNT-T56794 Interview Question Bank – React to Full Stack 201 enhancements
+- UNT-T56804 <full Zoho name of the next open ticket>
+    - UNT-T56840 <full Zoho name of its subtask>
+    - UNT-T56841 <full Zoho name of its subtask>
 Blockers:
 - None
 ```
@@ -108,6 +110,11 @@ Rules:
 - Status tag per ticket: `[Done – PR #N merged]` only with merge evidence (merged PR / merged into dev or main) or Zoho Done/Closed; `[In progress – <what is left>]` if commits exist but not merged; use Zoho's own word if more specific (e.g. `[Dev Done]`). Omit `[Not started]` tickets unless the user asks.
 - List only tickets with a merged PR or commits on the date, in ticket-number order. If the user passes "skip T-NN" (e.g. already reported on an earlier day), omit those tickets.
 - If UNT-T56671 Authentication and Authorization has activity on the date, put it before the parent block as `UNT-T56671 Authentication and Authorization [<status>]` with `        ○ <detail>` lines (8 spaces), still with no blank lines.
-- **Tomorrows Plan:** `- ` plus the parent ticket; if "Tomorrow" text was provided, use that instead (one `- ` line per item). Do not invent specific next subtasks; you may suggest the next not-started ticket in Checks.
+- **Tomorrows Plan = exact tasks, never just the parent.** If "Tomorrow" text was provided, use it (one `- ` line per item) and skip the Zoho lookup. Otherwise build it from Zoho, read-only, with the same Morning-mode queries and the same root filter (`root_task_id == 688906000095862063`, owner = me):
+  1. Carry-over: any ticket reported above as `In progress` (it goes first, with what is left).
+  2. Due tomorrow: Morning-mode "due" query with `"criteria_condition":"is","value":["<date+1 as YYYY-MM-DD>"]`, status `${ALL_OPEN}`.
+  3. Overdue: Morning-mode overdue query (still excluding "Dev Done" `688906000048751516`).
+  4. If 1-3 are all empty, take the next not-started open ticket(s) by ticket number (lowest `T-NN` that is open, depth 1, under the root parent), at most 2, and say in Checks that they were picked by order, not by due date.
+  Never list a ticket already reported `Done`/Closed today. Format: `- <prefix> <full Zoho name>` at column 0 (no parent line), then every subtask of it (any status except Closed/Done) as `    - <prefix> <full Zoho name>` (4 spaces), fetched as in Morning mode step 3. Overdue ones get ` (overdue since D-M-YYYY)`. Order by ticket number. If Zoho has nothing open for the project, print `- None open in Zoho` and say so in Checks. Do not invent tasks that are not in Zoho.
 - **Blockers:** `- None` unless text was provided. If "Others" text was provided, add `Others:` and `- <text>` lines after the tickets, before Tomorrows Plan.
-- After the block (outside it), add a short **Checks** list (max 4 lines): PRs with no ticket number, work reported on an earlier day, and anything you could not verify.
+- After the block (outside it), add a short **Checks** list (max 5 lines): PRs with no ticket number, work reported on an earlier day, how Tomorrows Plan was chosen (carry-over, due tomorrow, overdue, or next by order), and anything you could not verify.
