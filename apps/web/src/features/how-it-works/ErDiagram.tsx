@@ -169,6 +169,19 @@ export const ENTITIES: Entity[] = [
     ],
   },
   {
+    name: 'idempotency_key',
+    group: 'system',
+    x: 600,
+    y: 500,
+    fields: [
+      { name: 'user_id', kind: 'pkfk' },
+      { name: 'key', kind: 'pk' },
+      { name: 'request_hash' },
+      { name: 'response' },
+      { name: 'expires_at' },
+    ],
+  },
+  {
     name: 'tag_category',
     group: 'content',
     x: 880,
@@ -262,6 +275,11 @@ export const EDGES: Edge[] = [
   {
     parent: { table: 'app_user', field: 'active', side: 'r' },
     child: { table: 'api_key', field: 'user_id', side: 'l' },
+  },
+  // idempotency keys: a retried write is answered with the first answer
+  {
+    parent: { table: 'app_user', field: 'email (unique)', side: 'r' },
+    child: { table: 'idempotency_key', field: 'user_id', side: 'l' },
   },
   // sessions and notices
   {
@@ -594,6 +612,16 @@ export const RELATIONSHIPS: { id: string; text: ReactNode }[] = [
         <Code>api_key</Code> → <Code>app_user</Code>: a read-only key for a script. Only a SHA-256
         hash of the secret is stored (the secret is shown once), and what the key may see is
         whatever its owner may see at that moment.
+      </>
+    ),
+  },
+  {
+    id: 'idempotency-keys',
+    text: (
+      <>
+        <Code>idempotency_key</Code> → <Code>app_user</Code>: a write the person already made. The
+        browser sends one key per action; a retry with the same key gets the first answer back
+        instead of doing the work twice. Keys belong to their user and expire after a day.
       </>
     ),
   },
