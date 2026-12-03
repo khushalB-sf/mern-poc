@@ -19,10 +19,18 @@ export class ApiError extends Error {
     readonly details: Record<string, unknown> = {},
     /** The correlation id of the request that failed: what to quote when reporting it (T-39). */
     readonly traceId?: string,
+    /** What the retry policy needs (src/app/queryClient.ts): the HTTP method, and the server's Retry-After in ms when it sent one. */
+    readonly meta: { method?: string; retryAfterMs?: number } = {},
   ) {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/** Retry-After is seconds (or a date, which the API never sends). Anything else is "no advice". */
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null || !/^\d+$/.test(header.trim())) return undefined;
+  return Number(header) * 1000;
 }
 
 let refreshing: Promise<boolean> | null = null;
@@ -92,6 +100,19 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
         `The server took too long to answer (reference ${traceId})`,
         {},
         traceId,
+        { method },
+      );
+    }
+    // fetch rejects with a TypeError when no answer could be had at all (offline, refused, reset). Said in words, and tagged so
+    // the retry policy can tell it from a bug in our own code that also throws a TypeError.
+    if (err instanceof TypeError) {
+      throw new ApiError(
+        0,
+        'NETWORK',
+        `Could not reach the server (reference ${traceId})`,
+        {},
+        traceId,
+        { method },
       );
     }
     throw err;
@@ -121,5 +142,11 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
     res.status >= 500 ? `${text} (reference ${traceId})` : text,
     details,
     traceId,
+    {
+      method,
+      ...(retryAfterMs(res.headers.get('Retry-After')) !== undefined && {
+        retryAfterMs: retryAfterMs(res.headers.get('Retry-After'))!,
+      }),
+    },
   );
 }
