@@ -40,7 +40,7 @@ One transaction removes both: if the work rolls back, the key row rolls back wit
 
 ## Decision 2: what is stored, and for whom
 
-**What.** Table `idempotency_key`: `(user_id, key)` is the primary key; plus `request_hash`, `status`, `response` (JSON), `created_at`, `expires_at` (24 h). Only **successful** outcomes (2xx) are stored.
+**What.** Table `idempotency_key`: `(user_id, key)` is the primary key; plus `request_hash`, `response` (JSON, the 2xx body), `created_at`, `expires_at` (24 h). There is no `status` column: both keyed routes have a fixed success status (201, 200), so storing it would be a field nothing reads. Only **successful** outcomes (2xx) are stored.
 
 **Why each choice.**
 - **Scoped to the user.** If keys were global, user B could send user A's key and be handed A's stored response: a data leak. With `(user_id, key)`, B's identical key is just a different key. The lookup also runs *after* login and the role gate, never before, so an unauthenticated or forbidden caller can never reach a stored response.

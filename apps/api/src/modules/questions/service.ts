@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { InputJsonValue } from '../../generated/prisma/internal/prismaNamespace.js';
 import type { Db } from '../../db/prisma.js';
 import { AppError, notFound } from '../../http/errors.js';
+import { claimKey, releaseKey, storeResult, type Idem } from '../../http/idempotency.js';
 import {
   canDelete,
   canEdit,
@@ -52,7 +53,8 @@ export async function createQuestion(
   log: Logger,
   actor: AuthUser,
   input: CreateInput,
-): Promise<QuestionView> {
+  idem?: Idem,
+): Promise<{ question: QuestionView; replayed: boolean }> {
   if (input.departmentId) {
     // Ungranted (or deleted) looks exactly like nonexistent: no department-existence oracle. Admins need no grant.
     const department = await db.department.findFirst({
@@ -70,39 +72,55 @@ export async function createQuestion(
   // The duplicate check runs inside the transaction, after taking a lock on this text, so two people saving
   // the same question at the same moment cannot both pass it. Compared only against questions this actor
   // can see (IMP-04).
-  const outcome = await db.$transaction(async (tx) => {
-    await lockQuestionText(tx, input.text);
-    const matches = await findSimilarQuestions(tx, actor, input.text, DUPLICATE_THRESHOLD);
-    if (matches.length > 0 && !input.confirmNotDuplicate) return { id: null, matches };
+  // With an Idempotency-Key the claim comes first, in this same transaction: a retry of a create that succeeded replays the stored
+  // answer instead of being refused as a duplicate of itself (T-42).
+  const outcome = await db.$transaction(
+    async (
+      tx,
+    ): Promise<
+      { replay: QuestionView } | { duplicate: SimilarQuestion[] } | { question: QuestionView }
+    > => {
+      const stored = idem && (await claimKey(tx, idem));
+      if (stored) return { replay: stored as QuestionView };
+      await lockQuestionText(tx, input.text);
+      const matches = await findSimilarQuestions(tx, actor, input.text, DUPLICATE_THRESHOLD);
+      if (matches.length > 0 && !input.confirmNotDuplicate) {
+        // Refused, nothing changed: give the key back so the same form can resubmit with "this is not a duplicate".
+        if (idem) await releaseKey(tx, idem);
+        return { duplicate: matches };
+      }
 
-    const created = await insertQuestion(tx, {
-      text: input.text,
-      answerNotes: input.answerNotes,
-      authorId: actor.id,
-      departmentId: input.departmentId ?? null,
-      tagIds,
-      approvedBy: createdApproved(actor) ? actor.id : undefined,
-    });
-    if (matches.length > 0) {
+      const created = await insertQuestion(tx, {
+        text: input.text,
+        answerNotes: input.answerNotes,
+        authorId: actor.id,
+        departmentId: input.departmentId ?? null,
+        tagIds,
+        approvedBy: createdApproved(actor) ? actor.id : undefined,
+      });
+      if (matches.length > 0) {
+        await recordAudit(tx, log, {
+          type: 'DUPLICATE_OVERRIDDEN',
+          actorId: actor.id,
+          questionId: created,
+          payload: { matches },
+        });
+      }
       await recordAudit(tx, log, {
-        type: 'DUPLICATE_OVERRIDDEN',
+        type: 'QUESTION_CREATED',
         actorId: actor.id,
         questionId: created,
-        payload: { matches },
+        // The audit key stays `clientId` on purpose (T-32 decision 4): the log is append-only, so old rows use it.
+        payload: { text: input.text, clientId: input.departmentId ?? null, tags: input.tags },
       });
-    }
-    await recordAudit(tx, log, {
-      type: 'QUESTION_CREATED',
-      actorId: actor.id,
-      questionId: created,
-      // The audit key stays `clientId` on purpose (T-32 decision 4): the log is append-only, so old rows use it.
-      payload: { text: input.text, clientId: input.departmentId ?? null, tags: input.tags },
-    });
-    return { id: created, matches };
-  });
-  if (outcome.id === null) await rejectDuplicate(db, log, actor, input.text, outcome.matches);
-  const id = outcome.id!;
-  return (await getVisibleQuestion(db, actor, id))!;
+      const question = (await getVisibleQuestion(tx, actor, created))!;
+      if (idem) await storeResult(tx, idem, question);
+      return { question };
+    },
+  );
+  if ('replay' in outcome) return { question: outcome.replay, replayed: true };
+  if ('duplicate' in outcome) return rejectDuplicate(db, log, actor, input.text, outcome.duplicate);
+  return { question: outcome.question, replayed: false };
 }
 
 /** The refusal is committed on its own, after the transaction rolled back: the attempt must leave a trace (AUD-01). */
@@ -227,8 +245,12 @@ export async function reviewQuestion(
   actor: AuthUser,
   id: string,
   input: ReviewInput,
-): Promise<QuestionView> {
+  idem?: Idem,
+): Promise<{ question: QuestionView; replayed: boolean }> {
   return db.$transaction(async (tx) => {
+    // A retry of a review that went through is answered with that review's result, not with "already reviewed" (T-42).
+    const stored = idem && (await claimKey(tx, idem));
+    if (stored) return { question: stored as QuestionView, replayed: true };
     await lockQuestion(tx, id); // two reviewers deciding at once: the second sees the first's result
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
@@ -257,7 +279,9 @@ export async function reviewQuestion(
       questionId: id,
       payload: { note },
     });
-    return (await getVisibleQuestion(tx, actor, id))!;
+    const question = (await getVisibleQuestion(tx, actor, id))!;
+    if (idem) await storeResult(tx, idem, question);
+    return { question, replayed: false };
   });
 }
 

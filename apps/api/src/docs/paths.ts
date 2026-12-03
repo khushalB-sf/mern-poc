@@ -1,4 +1,14 @@
-import { R, errorResponse, idParam, json, ref, secured, securedOrKey } from './common.js';
+import {
+  R,
+  errorResponse,
+  idParam,
+  idempotencyKeyParam,
+  json,
+  keyReused,
+  ref,
+  secured,
+  securedOrKey,
+} from './common.js';
 
 export const paths = {
   '/health': {
@@ -272,6 +282,7 @@ export const paths = {
       description:
         'Near-duplicates (trigram similarity >= 0.6, compared only against questions you can see) return **409** with the matches and store nothing. If it genuinely differs, resubmit with `confirmNotDuplicate: true`; the override is recorded. `departmentId` requires a grant for that department and cannot be changed later.',
       security: secured,
+      parameters: [idempotencyKeyParam],
       requestBody: { required: true, content: json(ref('CreateQuestionBody')) },
       responses: {
         201: {
@@ -287,6 +298,7 @@ export const paths = {
           'Department not found',
         ),
         409: { description: 'Suspected duplicate', content: json(ref('DuplicateError')) },
+        422: keyReused,
         429: R[429],
       },
     },
@@ -354,7 +366,7 @@ export const paths = {
       description:
         'Checked in order: visibility (invisible = 404), role (403, also for a reviewer reviewing their own question), state (409 `NOT_PENDING` if already decided; an ADMIN may overturn an earlier decision). A note is required when rejecting.',
       security: secured,
-      parameters: [idParam],
+      parameters: [idParam, idempotencyKeyParam],
       requestBody: { required: true, content: json(ref('ReviewBody')) },
       responses: {
         200: {
@@ -370,6 +382,7 @@ export const paths = {
           'NOT_PENDING',
           'This question has already been reviewed',
         ),
+        422: keyReused,
       },
     },
   },
