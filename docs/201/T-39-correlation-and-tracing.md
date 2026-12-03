@@ -24,7 +24,7 @@ Before deciding anything, a scratch project (Express 5, `pg`, ESM, run as plain 
 | Is there exactly one copy of `@opentelemetry/api`? (Two copies means the "current span" is invisible across them and custom spans silently do nothing.) | **One.** `npm ls @opentelemetry/api` shows every line `deduped`. The lean alternative (separate SDK + Express instrumentation) has *conflicting peer ranges* (one wants api below 1.10, the other 1.10 or above), so it was rejected and the Azure distribution, which pins a consistent set, was used. |
 | Does the id the browser sent end up as the backend's id? | **Yes.** The exported request has `operation id = the browser's trace id` and `parent = the browser's span id`; the `pg.query` spans are its children. |
 | Is the search text or an email in the export? | **No** (checked by searching the whole captured body). The exporter drops the query string from the request URL. |
-| Can a caller choose how much telemetry we keep? | The distro's default sampler keeps about **5 traces a second**: 60 requests sent in a burst, all claiming "sampled", produced **7** exported requests. A request claiming "not sampled" produced none. |
+| Can a caller choose how much telemetry we keep? | The distro's default sampler keeps about **5 traces a second**: 60 requests sent in a burst, all claiming "sampled", produced **7** exported requests. (The spike also seemed to show that a request claiming "not sampled" was honoured and dropped. **That was wrong:** it came after the burst, when the rate limit was already used up. Run later at a high rate limit, the same request *was* exported. The sampler is a rate limit that ignores the caller's flag: a caller can neither inflate nor suppress what we keep.) |
 | What does a failing exporter do? | Background export failures (connection refused, wrong protocol) leave the process **running** (20 s observed). But **awaiting the shutdown flush inside a signal handler crashed the process** with an unhandled `RestError`. The flush must be wrapped in try/catch with a timeout. |
 | Dependency cost | The scratch tree: 602 lines of `npm ls --omit=dev --all`, 155 MB with Express and `pg`. |
 | `npm audit` | **0 critical, 1 moderate advisory** (see "Decision 7"): the distro pins an HTTP instrumentation version whose *server* spans write the raw query string (`?q=<search text>`) into an attribute. The exporter did not forward it in the spike, but another exporter or processor would see it. |
@@ -84,6 +84,47 @@ The cheat-sheet's table and column names come from the **captured envelopes** (`
 - **Metrics are not exported to Azure** (Prometheus stays the metrics story).
 - **No browser-side telemetry** (the Application Insights web SDK); the browser only makes and sends the trace id.
 
-## Results, findings and gotchas
+## Results
 
-*(filled in as the work finished: see the sections below)*
+| Subtask | Commit | What was built | Evidence |
+|---|---|---|---|
+| 1. One correlation id | `37f59bd` | the browser's W3C trace id on every call; the API logs it on every line and returns it in `X-Trace-Id`; a 5xx ends with `(reference <id>)` | 26 API + 6 web unit tests, 1 browser journey (every call's `traceparent` and the API's answer agree); the existing request-id tests untouched; **10 mutations caught**; nginx (the repo's own config) forwards the header, checked in a container |
+| 2. Quiet probes, redaction | `9c968db` | a *successful* health or metrics call writes no access line; a failing one does; the metrics middleware still counts | 26 tests; **6 mutations caught** |
+| 3. OpenTelemetry behind a flag | `69a3796` | `TELEMETRY=azure`, off by default; scrub, rate-limited sampling, safe shutdown | 16 in-process + 4 child-process tests (built JS under plain `node`, fake HTTPS ingestion); **13 mutations caught** (4 of them visible only in the child process: the flush crash, the off switch, the sampling rate and the import order); the production image builds and boots with the flag off and on, and exits 0 on SIGTERM |
+| 4. Custom spans | `3b4bff7` | `questions.search`, `questions.duplicate_check`: counts and flags only | 9 tests; **7 mutations caught**; in the child-process test the pg statements are children of the search span |
+| 5. KQL and exercise | `74318be` | `docs/observability.md`, `docs/telemetry-exercise.md`, real captured data, a generator | 8 tests check the answer key against the file; **3 corruptions of the data caught**; the offline (sqlite3) path was run end to end |
+
+Dependency cost, measured against `dev`: production tree 444 to 886 lines, `node_modules` +147 MB, runtime image content size 274 MB to 306 MB (+32 MB), `npm audit` 19 to 21 findings (+2 moderate), still 0 critical.
+
+**The id on the log line and the id in the backend are one value** (the point of Decision 1): the child-process test finds the request in the exported telemetry by the id the browser sent, and finds the log line by the same id. With no header the SDK makes the id and the log line carries *that* one.
+
+## Gotchas (each cost time; each is now a test or a written rule)
+
+1. **The spike's "a not-sampled caller is honoured" was wrong.** It was read off a request that came after the burst, when the rate limit was already spent. At a high limit the same request *was* exported. Lesson: a result that supports what you hoped is the one to re-run. The test now says what is true: the caller's flag neither inflates nor suppresses.
+2. **The request logger wrote the raw `traceparent` header.** pino-http logs every request header, and this one is chosen by the caller (up to 8 KB of it). Found by the hostile-header test; the header is now redacted and only the validated `traceId` is logged.
+3. **ES module order is not what it looks like.** A side-effect `import './telemetry'` as the first line of the entry file looks equivalent to "start telemetry, then load the app" and is not: a module that awaits does not make its siblings wait. `server.ts` starts telemetry and then `import()`s `main.ts`; importing it statically turns both Azure tests red (mutation 14).
+4. **An unhandled error in the shutdown flush crashed the process** (found in the spike, reproduced by a committed test against a wrong-protocol endpoint, mutation caught). Telemetry must never be able to stop the service.
+5. **`req.url` is rewritten while a router handles the request.** The probe check used it and silently stopped matching `/api/health` inside the app; `req.originalUrl` is the full path (mutation caught, and it is the evidence).
+6. **My fake ingestion endpoint answered "0 received, 0 accepted" to every batch.** A real service says how many arrived. One request was missing from an early capture and did not return after the fake answered truthfully (evidence, not proof). The generator now refuses to write a file in which any request it sent is missing.
+7. **My first exercise data had no rows in `department`.** Every list page took about 250 ms: with an empty table the planner expects one row and chooses a full scan plus a sort. The telemetry named the slow statement; `EXPLAIN` named the cause; the cause was in the test data. Five departments later the same query ran in 0.17 ms. (A brand-new deployment with a very large question table and no department yet would hit it too; not pursued.)
+8. **A rate of 2 traces a second kept none of 60 requests that arrived within a second.** A limiter is a bucket, not a sample. The test uses 10 a second, sends the burst at once (a slow loop would let the bucket refill) and asserts "more than none, at most 25".
+9. **zsh again:** `docker run $ENVV …` with an unquoted variable passes it as one word, so the container saw no environment and failed its configuration check. Quote each `-e` explicitly. (The same slip as in T-32.)
+10. **`npm audit`: +2 moderate**, the advisory about the query string in server spans (Decision 5). The exporter did not forward it; a processor scrubs it regardless; CI gates on critical, which stays at 0. It clears when the distro pins a newer HTTP instrumentation.
+
+## Known limits (stated, not fixed)
+
+- **The access log still records the request URL with its query string** (a search term is in it), as it always has; `logging.test.ts` pins that on purpose. Telemetry is stricter because it leaves our boundary. Redacting the query in logs would be a separate decision: it removes useful debugging for search.
+- **Azure acceptance is unverified.** The cheat-sheet's table mapping comes from captured envelopes; the query syntax is only read.
+- When telemetry is on and an export fails, the SDK may buffer batches in a temporary folder on disk (its default offline storage). Not observed or measured here; check it before enabling in an environment with a strict data policy.
+- **Log sampling is not built** (deliberately; see above).
+
+## Check yourself (answer these with no notes)
+
+1. Why is the correlation id the trace id of a `traceparent` header and not a custom `X-Correlation-Id`?
+2. The server's `X-Request-Id` is ignored from clients, but a client-supplied `traceparent` is used. What makes the second safe, and what happens to a bad one?
+3. A person quotes `(reference abc…)` from an error on screen. Where did that id come from, why is it not in the response body, and how do you find the request?
+4. Why must a *successful* health probe not be logged, but a *failing* one must? Why could that not be done with pino-http's `ignore` option?
+5. Why does `server.ts` import `main.ts` with `import()` instead of a normal import at the top?
+6. A caller sends `traceparent: …-01` on 60 requests at once. How many traces do we keep, and who decides?
+7. The spans carry `qb.search.keyword_length` but not the keyword. How does the type system enforce that, and what else would you check before sending a new attribute?
+8. The exercise data first showed list pages taking 250 ms. What did the telemetry tell you, what did it *not* tell you, and what did?

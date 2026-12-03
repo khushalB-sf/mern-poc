@@ -51,10 +51,10 @@ File references use function names (line numbers drift). Paths are relative to `
 | **Next.js path** (Route Handlers, Server Actions, tRPC) | Not used: the web app is React + Vite and talks to a separate Express API | No (Path A only) |
 | **Vertical slice** | Part C below: each feature goes browser → API → database and back | Yes |
 | **Automated testing** | Vitest + supertest on a real Postgres; web tests with Testing Library; property, contract, mutation and E2E tests | Yes |
-| **Structured logging** | `pino` + `pino-http`: JSON logs, a server-made request id on every request and in the `X-Request-Id` header, cookies and tokens redacted | Yes (request id; no separate correlation id across services) |
+| **Structured logging** | `pino` + `pino-http`: JSON logs, a server-made request id on every request and in the `X-Request-Id` header, a correlation id from the browser (the trace id of a W3C `traceparent`) on every line as `traceId` and in `X-Trace-Id`, cookies, tokens and the raw `traceparent` redacted; successful health and metrics probes not logged (T-39, `docs/observability.md`) | Yes |
 | **Docker** | `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` | Yes |
-| **Azure production** (App Service, Key Vault, managed identity, App Insights) | Not built | **No** |
-| **OpenTelemetry** (reference list) | Not built; Prometheus-style metrics exist at `GET /api/metrics` | **No** |
+| **Azure production** (App Service, Key Vault, managed identity, App Insights) | App Insights **tracing** is built behind `TELEMETRY=azure` (T-39) and proved against a fake endpoint, **not** against a real Azure workspace; App Service, Key Vault and managed identity are not built | **Partly** |
+| **OpenTelemetry** (reference list) | Built, off by default (`TELEMETRY=azure`): http, `pg` and two custom spans, scrubbed and sampled by us (T-39); Prometheus-style metrics still at `GET /api/metrics` | **Yes** (Azure acceptance unverified) |
 
 ---
 
@@ -189,7 +189,7 @@ Each feature below follows the path's flow. **Web** = what the user does and whi
 
 ## Part C. Every functionality, end to end
 
-Logging, for every feature: `pino-http` logs each request as JSON with a server-generated `reqId` (also returned as `X-Request-Id`), method, URL, status and timing; cookies/authorization/set-cookie headers are redacted; unexpected errors log the full error with that id. Audit events (below) are the *business* log; pino is the *operational* log.
+Logging, for every feature: `pino-http` logs each request as JSON with a server-generated `reqId` (also returned as `X-Request-Id`), the browser's trace id as `traceId` (also `X-Trace-Id`), method, URL, status and timing (not for a successful health or metrics probe); cookies/authorization/set-cookie headers are redacted; unexpected errors log the full error with that id. Audit events (below) are the *business* log; pino is the *operational* log.
 
 ### C1. Sign in
 - **Requirement**: only registered, active users get in; no hint which emails exist.
@@ -328,7 +328,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 API tests run against an isolated `qb_test` database that the suite creates, migrates and truncates; the end-to-end suite uses its own `qb_e2e` and ports, so neither touches development data. **TDD** was used for hardening: the attack test is written first and asserts the *secure* behaviour; a failing test is a finding; the smallest fix turns it green and the test stays.
 
 ### Structured logging
-See the paragraph at the start of Part C. To investigate a problem: take the `X-Request-Id` from the response (or the error report), search the JSON logs for that `reqId`, and read the request line, any `unhandled error` entry and the audit row if it was a business action.
+See the paragraph at the start of Part C. To investigate a problem: take the `X-Request-Id` or the trace id from the response (a server error on screen ends with `(reference <trace id>)`), search the JSON logs for that `reqId` or `traceId` (`docs/observability.md`), and read the request line, any `unhandled error` entry and the audit row if it was a business action.
 
 ### Docker
 - `apps/api/Dockerfile`: multi-stage. A `build` stage compiles; a `migrate` stage (has the Prisma CLI) runs migrations and creates the first admin; the small `runtime` stage has production dependencies only, **no Prisma CLI**, runs as a non-root user.

@@ -27,9 +27,10 @@ test('every API call of the browser carries a traceparent, and the API answers w
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  const list = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/questions');
-  await page.goto('/questions');
-  await list;
+  // A reload makes the page ask the API again (a cached list would make no call), however the earlier steps were timed.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect.poll(() => pairs.length).toBeGreaterThan(3);
 
   expect(pairs.length).toBeGreaterThan(3);
   for (const p of pairs) {
