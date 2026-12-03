@@ -16,6 +16,7 @@
     "migration-check": "tsx scripts/migration-check.ts",
     "rls-spike": "tsx scripts/rls-spike.ts",
     "telemetry-exercise": "tsx scripts/telemetry-exercise.ts",
+    "resilience-spike": "tsx scripts/resilience-spike.ts",
     "seed:prod": "node dist/seed/run.js --if-empty",
     "mutate": "stryker run"
   },
