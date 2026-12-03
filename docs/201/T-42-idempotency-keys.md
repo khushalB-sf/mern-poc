@@ -70,3 +70,66 @@ A request without the header behaves exactly as today (the keyless control test)
 - **A scheduler for the purge**: it needs T-45 (background work). This ticket ships a tested `purgeExpiredKeys(db, now)` and wires it next to the existing token purge only if `maintenance.ts` is the right home (see results).
 - **Keys on `PATCH`/`DELETE`**: `DELETE` is already idempotent in effect; `PATCH` has optimistic locking (`expectedUpdatedAt`). Not asked for.
 - **Cross-service keys, key reuse across users, response streaming**: no evidence they are needed.
+
+## What changed from the plan while building (read this before the results)
+
+- **No `status` column** (Decision 2 now says so). Both keyed routes have a fixed success status, so storing it would be a field nothing reads.
+- **The key follows the request, not the form open.** The plan said "one key per form open". Working through the failure sequences showed it breaks: if a reply is lost *after* the server saved, and the person then edits the text and resubmits, the reused key gets a 422. And a review approved, overturned by an admin and approved again on the same page would replay the *first* approval and do nothing. So `useIdempotencyKey` gives the same request the same key (a double click, a retry), a changed request a new key, and resets after a success. A second tab has its own hook, so its own key; that part of the plan stands.
+- **`crypto.getRandomValues`, not `crypto.randomUUID`.** `randomUUID` exists only on https or localhost; this app can be opened over plain http on a network address. The key is 32 hex characters.
+- **The retry opt-in is a flag on the error, not a list of routes.** `apiFetch` marks the error of a call that carried a key (`meta.keyed`), and the one retry policy (`queryClient.ts`) treats a write as transient only when it is marked. The two mutations then pass `shouldRetry` themselves. The global `mutations: { retry: false }` is unchanged, so a future mutation that is *not* idempotent is still never repeated.
+- **`createQuestion` now reads the saved question inside the transaction.** It used to read it after the commit. With a key, the stored answer must commit with the claim, so the read moved in. Without a key the result is the same.
+- **The purge is wired in after all.** The plan said "a function now, a scheduler when T-45 exists". But `maintenance.ts` already has a six-hourly timer for expired refresh tokens, so adding a second purge to it was three lines and is tested (the timer test fails if the line is removed). T-45 can move both.
+- **The database diagram on the How-it-works page lists the new table.** Its test compares the diagram with `schema.prisma`; the full web suite caught it (see the AI log).
+- **Checking the hand-written migration.** `prisma migrate diff --shadow-database-url` is not a Prisma 7 flag. The check that worked: apply the migrations to `qb_test` (the test setup does it) and diff *that database* against the schema: "No difference detected".
+
+## Results
+
+Per subtask, what was built and what proves it. "Mutation" means: break the enforcement (not the test), confirm a test goes red *for the reason you broke*, restore.
+
+| # | Zoho subtask | What it now does | Proof |
+|---|---|---|---|
+| 1 | Confirm: a retry after a successful `POST /questions` returns 409 | It does: 201, then the same body → 409 `DUPLICATE_SUSPECTED` naming the first question, nothing new written | `idempotency.test.ts` "without a key" (green before any change; it stays as the control) |
+| 2 | `idempotency_key` table: unique key, request hash, stored response, expiry; same key + body replays, different body 422 | `(user_id, key)` primary key; `INSERT … ON CONFLICT DO UPDATE … WHERE expired`; replay, 422, takeover of an expired row | migration diffed against the schema (no difference); 6 mutations of `idempotency.ts` each red in a named test |
+| 3 | `Idempotency-Key` header on `POST /questions` and the review POST | Optional; malformed is a 400; replay carries `Idempotent-Replayed: true`; a 409 releases the key; the OpenAPI document lists the header and the 422 | the 14 tests in `idempotency.test.ts`; `contract.test.ts` and `docs.test.ts` still green |
+| 4 | Test: concurrent identical requests produce exactly one write | Five parallel requests with one key: five 201s, one question, one audit row, one key row, four marked as replays | red under "no idempotency at all" and "result never stored" |
+| 5 | Web form: one key per form open, reused on retry | one key per *request* (see above); retries a keyed write after a network failure, 502, 503 or 504, twice, after a random wait; never a 500, a 4xx or an unkeyed write | `apps/web/test/idempotency.test.tsx`; 7 mutations each red in a named test |
+| 6 | Purge expired keys | `purgeExpiredKeys(db, now)`, run by the existing six-hourly timer; expired rows are ignored at claim time, so correctness does not wait for it | purge test; timer test red when the line is removed |
+| 7 | Tests: double click, two tabs, flaky network | Browser journey **I1** loses the reply *after* the server saved (Playwright `route.fetch()` then `abort`): the retry carries the same key and ends with one question and no duplicate dialog. **I2**: two tabs are two keys, so the second is still stopped as a duplicate. The *double click* is the concurrent-requests test of subtask 4: the form's button is disabled while sending, so a browser cannot send two overlapping requests from one tab | red when the browser stops sending the header, and red when the server ignores stored keys |
+
+**Mutations: 17 run, 17 went red at the first reading, 0 survived.** That is not a boast, and these tests were **not** written red-first: the code came before the tests (only the keyless control was green before any change, by design). A test that has never failed proves nothing, so each load-bearing line was broken on purpose and the script printed whether the patch applied (a mutation that matches nothing prints `NOT APPLIED`, never "red"; the T-30 lesson). The list: the claim finds nothing stored; the hash is never compared; the hash ignores the body; the hash ignores the route; a 409 keeps the key; expired claims are never taken over; the result is never stored (API, 7); a new key on every call; the key survives a changed request; no reset after a success; keyed writes not seen as transient; create does not opt in; the header is not sent; every write retried (web, 7); the timer without the purge (1); the browser without the header, the server ignoring stored keys (e2e, 2).
+
+**What the tests deliberately do not prove.** That a key belongs to its user is a property of the primary key `(user_id, key)`, so there is no line to mutate; the test shows it from the outside (a second user sending the same key gets their own request). I did not run two API *processes*; the guarantee is in Postgres (the unique index), so it holds across instances, but it was exercised with parallel connections from one process.
+
+## Gotchas (each cost time; each is now a test or a written rule)
+
+1. **A refusal must give the key back.** The first sketch stored whatever came out. The duplicate flow is submit → 409 → "not a duplicate" → submit again; storing the 409 turns the second submit into a 422. The 409 branch deletes the claim inside the transaction (and a test pins it).
+2. **A key is a different question from a duplicate.** Two tabs must still collide (409). The e2e journey I2 and an API test hold that the two mechanisms compose.
+3. **`ON CONFLICT` waits; it does not fail.** That wait *is* the concurrency control, and it needs READ COMMITTED. A reader of this code who "improves" it by raising the isolation level breaks replay. It is said in the comment above `claimKey`.
+4. **TypeScript did not narrow `'replay' in outcome`.** The transaction callback returned three object shapes and TypeScript widened them with optional `undefined` properties, so the branches were not exclusive. Declaring the union as the callback's return type fixed it.
+5. **BSD `sed -i` needs a suffix.** A chained edit failed halfway on macOS; the failure was visible because the command's error was not swallowed.
+6. **Do not read `$?` through a pipe.** See the AI log: a command that printed usage text looked like success.
+7. **A full suite, not the files you named.** The database diagram has a test that compares it with the schema; only the full web run found it.
+
+## Known limits (stated, not fixed)
+
+- **A replay is the answer as it was, not as it is.** The stored response is the question as it looked when the first request finished. Within 24 hours a retry gets that, even if the question has since been edited.
+- **A replay of a review is served without re-checking the role.** The claim runs before the permission check inside the review transaction, so a reviewer whose role was removed in between can still read their *own earlier* result. Creating re-checks the department grant (it runs before the transaction). Not a way to do anything new; recorded because it differs.
+- **Keys exist on two routes.** `PATCH` has `expectedUpdatedAt` (optimistic locking); `DELETE` is already idempotent in effect (a second delete is a 404). Not asked for.
+- **The lifetime (24 h) is a constant**, not a setting. Nobody has asked for another.
+- **A timeout (35 s) is not retried even with a key.** Same reasoning as T-41 (a hung request will not be better in 35 s). The person can press again; the form reuses the key, so pressing again is safe.
+- **A waiting duplicate holds a database connection** until the first request ends (at most the 15 s statement timeout). Five concurrent identical requests were tested; a thousand would queue on the pool.
+- **The diagram's new line was not looked at in a browser.** The tests check that it exists and points at real fields; whether it crosses other boxes untidily was not viewed.
+- **`DUPLICATE_REJECTED` still writes an audit row per refused attempt**, as before; a key does not change that.
+
+## Check yourself (answer these with no notes)
+
+1. A request is sent, the server saves the question, and the reply is lost. List what the person sees today without a key, and with one. Which test shows each?
+2. Why is the key claimed in the *same transaction* as the work? Name the two failures of "check, then write" and of "claim in its own transaction".
+3. Two identical requests arrive at the same moment. Walk through exactly what the database does for the second. Why does that need READ COMMITTED?
+4. The same key arrives with a different body. Why is the answer a 422 and not "replay the old answer" or "do the new one"? What goes into the hash, and why is the route in it?
+5. Why is a key stored only for a success? Walk through the duplicate-dialog flow with a form that reuses its key.
+6. Two tabs: why do they carry different keys, and what does the duplicate detector answer to the second? Which two tests hold that?
+7. The web key follows the request, not the form open. Give the two sequences that break "one key per form open".
+8. Why does the retry policy look at `meta.keyed` rather than at "is it a POST"? What stops a future mutation from being retried by accident?
+9. An expired key row is still in the table because the purge has not run. What does a request with that key do, and which line makes it so?
+10. Seventeen mutations all went red. Why is that, by itself, not enough to trust the tests? (Hint: what did the script print when a patch matched nothing?)

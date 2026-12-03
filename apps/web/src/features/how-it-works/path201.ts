@@ -299,10 +299,19 @@ export const MODULES_201: Module201[] = [
   m(
     '2.5',
     'Idempotency',
-    'Planned',
-    [`${TEST}duplicates.concurrency.test.ts`],
-    'A lock stops two identical submissions at the same moment, but there are no idempotency keys, so a retry after a successful create is probably refused as a duplicate of itself. To confirm and fix.',
-    ['T-42'],
+    'Built',
+    [
+      `${SRC}http/idempotency.ts`,
+      `${SRC}maintenance.ts`,
+      'apps/api/prisma/migrations/20261203100000_idempotency_key/migration.sql',
+      `${TEST}idempotency.test.ts`,
+      `${TEST}duplicates.concurrency.test.ts`,
+      'apps/web/src/shared/hooks/useIdempotencyKey.ts',
+      'apps/web/test/idempotency.test.tsx',
+      'apps/web/e2e/idempotency.spec.ts',
+      'docs/201/T-42-idempotency-keys.md',
+    ],
+    'Confirmed first: without a key, a retry of a create that succeeded is refused as a duplicate of itself. Now POST /questions and the review POST take an optional Idempotency-Key, claimed in the same transaction as the work: a retry gets the first answer back, the same key with another request is a 422, a refused request gives the key back, and five concurrent identical requests write once. The browser keeps one key per request, and retries these two writes (and no others) after a lost reply; a browser journey loses the reply on purpose. Not built: keys on edit and delete, a configurable lifetime, a purge scheduler beyond the existing six-hourly timer (T-45). Replays are served without re-checking the role, and are the answer as it was.',
   ),
   m(
     '2.6',
