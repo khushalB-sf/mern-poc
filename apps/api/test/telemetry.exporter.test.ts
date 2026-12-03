@@ -265,6 +265,25 @@ describe('TELEMETRY=azure, against a fake ingestion endpoint', () => {
       'a pg query is part of the same trace',
     ).toBe(true);
 
+    // The custom span is in the same trace, carries counts (never the text), and the database statements are ITS children.
+    const search = items.find(
+      (i) => i.data?.baseData.name === 'questions.search' && i.tags['ai.operation.id'] === trace,
+    );
+    expect(search, 'the questions.search span is in the browser trace').toBeTruthy();
+    expect(search!.data!.baseData.properties).toMatchObject({
+      'qb.search.has_keyword': 'true',
+      'qb.search.keyword_length': String(CANARY.search.length),
+    });
+    const underSearch = deps.filter(
+      (d) =>
+        d.data!.baseData.type === 'postgresql' &&
+        d.tags['ai.operation.parentId'] === search!.data!.baseData.id,
+    );
+    expect(
+      underSearch.length,
+      'the search statements are children of the search span',
+    ).toBeGreaterThan(0);
+
     // The id on the log line is the id the backend has: one search finds both.
     const logged = logLines(out).find((l) => l.msg === 'request completed' && l.traceId === trace);
     expect(logged, 'the request log line carries the browser trace id').toBeTruthy();
