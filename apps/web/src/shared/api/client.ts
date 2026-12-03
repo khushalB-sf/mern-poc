@@ -73,24 +73,44 @@ interface RequestOptions {
   traceId?: string;
 }
 
+/**
+ * One signal that aborts, with the same reason, when either of two does. This is `AbortSignal.any`, written out: that one needs
+ * Chrome 116 / Firefox 124 / Safari 17.4, and the build targets Chrome 111 / Firefox 114 / Safari 16.4 (Vite's default), so a
+ * browser we say we support could fail every request. `AbortSignal.timeout` (Chrome 103, Firefox 100, Safari 16) is inside the floor.
+ */
+function either(a: AbortSignal, b: AbortSignal): AbortSignal {
+  const both = new AbortController();
+  for (const source of [a, b]) {
+    if (source.aborted) {
+      both.abort(source.reason);
+      break;
+    }
+    source.addEventListener('abort', () => both.abort(source.reason), { once: true });
+  }
+  return both.signal;
+}
+
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, signal, retried = false } = opts;
   const traceId = opts.traceId ?? newTraceId();
   // The caller's cancel (navigation, a newer query) and our deadline are two different reasons to stop. They are combined so either
   // one aborts, but only OUR deadline becomes an error the person sees: a cancel stays the AbortError React Query expects.
   const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  // Everything that can throw while PREPARING the request (a body that cannot be turned into JSON, a header) is built here, outside the
+  // try below: that try turns a TypeError into "could not reach the server", and a bug of ours must not be mistaken for the network.
+  const init: RequestInit = {
+    method,
+    credentials: 'same-origin',
+    signal: signal ? either(signal, deadline) : deadline,
+    headers: {
+      traceparent: traceparent(traceId),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? null : JSON.stringify(body),
+  };
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
-      method,
-      credentials: 'same-origin',
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      headers: {
-        traceparent: traceparent(traceId),
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      body: body === undefined ? null : JSON.stringify(body),
-    });
+    res = await fetch(`/api${path}`, init);
   } catch (err) {
     // Ours only if the thing that aborted fetch IS our deadline's own reason (whichever signal fires first wins; no race).
     if (err === deadline.reason) {

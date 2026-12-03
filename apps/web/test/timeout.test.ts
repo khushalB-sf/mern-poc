@@ -12,7 +12,9 @@ function hangingFetch() {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(
     (_input, init) =>
       new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+        const signal = init?.signal;
+        if (signal?.aborted) return reject(signal.reason); // the real fetch rejects at once for a signal that is already aborted
+        signal?.addEventListener('abort', () => reject(signal.reason));
       }),
   );
 }
@@ -60,6 +62,53 @@ describe('the request deadline', () => {
     expect(signal.aborted).toBe(false);
     controller.abort();
     expect(signal.aborted).toBe(true);
+  });
+
+  it('a body that cannot be turned into JSON is OUR bug: the raw TypeError, fetch never called, not "could not reach the server"', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    const err = await apiFetch('/questions', { method: 'POST', body: circular }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(TypeError);
+    expect(err).not.toBeInstanceOf(ApiError);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  describe('without AbortSignal.any (the build targets browsers that do not have it: Chrome 111, Safari 16.4)', () => {
+    // A browser without it would throw a TypeError at the call. Make the call throw, and require that the client never makes it.
+    const noAny = () =>
+      vi.spyOn(AbortSignal, 'any').mockImplementation(() => {
+        throw new TypeError('AbortSignal.any is not a function');
+      });
+
+    it('a read with a cancel signal still works, still aborts on cancel, and is not reported as a network failure', async () => {
+      const missing = noAny();
+      shortDeadline(5000);
+      const spy = hangingFetch();
+      const controller = new AbortController();
+      const pending = apiFetch('/questions', { signal: controller.signal }).catch(
+        (e: unknown) => e,
+      );
+      controller.abort();
+      const err = await pending;
+      expect((err as Error).name).toBe('AbortError');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(missing).not.toHaveBeenCalled();
+    });
+
+    it('a cancel that already happened aborts at once', async () => {
+      noAny();
+      shortDeadline(5000);
+      hangingFetch();
+      const controller = new AbortController();
+      controller.abort();
+      const err = await apiFetch('/questions', { signal: controller.signal }).catch(
+        (e: unknown) => e,
+      );
+      expect((err as Error).name).toBe('AbortError');
+    });
   });
 
   it('a hung session refresh cannot hang every caller that got a 401', async () => {
