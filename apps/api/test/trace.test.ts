@@ -97,8 +97,9 @@ describe('the id on the wire and in the logs', () => {
 
   it('with no header the server makes an id (32 hex), returns it, logs it, and the next request gets another', async () => {
     const { app, lines } = makeApp(db);
-    const a = await request(app).get('/api/health');
-    const b = await request(app).get('/api/health');
+    // /api/auth/me: a 401 that is logged (a successful health probe is not, by design).
+    const a = await request(app).get('/api/auth/me');
+    const b = await request(app).get('/api/auth/me');
     expect(a.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
     expect(b.headers['x-trace-id']).not.toBe(a.headers['x-trace-id']);
     const completed = logged(lines).filter((e) => e.msg === 'request completed');
@@ -129,8 +130,8 @@ describe('the id on the wire and in the logs', () => {
     ];
     for (const h of hostile) {
       lines.length = 0;
-      const res = await request(app).get('/api/health').set('traceparent', h);
-      expect(res.status).toBe(200);
+      const res = await request(app).get('/api/auth/me').set('traceparent', h);
+      expect(res.status).toBe(401);
       expect(res.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
       expect(res.headers['x-trace-id']).not.toBe(TRACE);
       const entries = logged(lines); // every line is still valid JSON

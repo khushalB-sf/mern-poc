@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import cookieParser from 'cookie-parser';
-import express, { type Express, type RequestHandler } from 'express';
+import express, { type Express, type RequestHandler, type Response } from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
@@ -17,6 +17,7 @@ import { docsRoutes } from '../docs/routes.js';
 import { originCheck } from './csrf.js';
 import { createMetrics, recordBase } from './metrics.js';
 import { perUserLimit, restartLimiterNumbering } from './rateLimit.js';
+import { accessLogLevel } from './logging.js';
 import { rejectNul } from './nul.js';
 import { traceContext } from './trace.js';
 import { errorHandler, notFoundHandler } from './errors.js';
@@ -59,7 +60,8 @@ export function createApp({ config, logger, db }: AppDeps): Express {
         censor: '[redacted]',
       },
       // The completed-request line is written by the logger pino-http made, not by `req.log`, so it needs the id too.
-      customProps: (_req, res) => ({ traceId: res.locals.traceId }),
+      customProps: (_req, res) => ({ traceId: (res as unknown as Response).locals.traceId }),
+      customLogLevel: accessLogLevel,
       quietReqLogger: true,
     }),
   );
