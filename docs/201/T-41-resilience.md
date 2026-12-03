@@ -60,7 +60,7 @@ A related finding already sat in the repo: the T-39 QA pass wrote an `it.fails` 
 | 2 | Redis connect | 1 000 ms (ioredis default is 10 000) | `redisStore.ts` | same reason |
 | 3 | Postgres connect / wait for a pooled connection | 2 000 ms (`DB_CONNECT_TIMEOUT_MS`, was unbounded) | `db/prisma.ts` | a healthy connect is milliseconds; if a request waited 2 s for a connection the pool is the problem |
 | 4 | Postgres statement | 15 000 ms (`DB_STATEMENT_TIMEOUT_MS`, already there) | unchanged | the longest legitimate query is the keyword search; it is measured in tens of ms |
-| 5 | Node: headers received | 10 000 ms (`headersTimeout`) | `server.ts` via `src/limits.ts` | a browser sends headers at once; nginx already buffered them |
+| 5 | Node: headers received | 10 000 ms (`headersTimeout`), checked every 1 s | `http/listen.ts` via `src/limits.ts` | a browser sends headers at once; nginx already buffered them |
 | 6 | Node: whole request received | 30 000 ms (`requestTimeout`) | same | bodies are capped at 200 kB by nginx |
 | 7 | nginx → API connect | 5 000 ms (`proxy_connect_timeout`, default 60 s) | `nginx.conf` | the API is on the same network |
 | 8 | nginx waits for the API's answer | 30 000 ms (`proxy_read_timeout`, already there) | unchanged | > statement timeout, so a slow query is reported by the API (503), not by nginx |
@@ -81,7 +81,7 @@ A related finding already sat in the repo: the T-39 QA pass wrote an `it.fails` 
 
 - Retry only what is *transient*: a network failure (`fetch` throws `TypeError`), `502`, `503`, `504`. **Not `500`** (a bug repeats itself; retrying hides it) and **not a timeout** (a request that hung for 35 s will not be better in 35 s; the person gets the error and a button).
 - **Full jitter**: the delay is a random number between 0 and `min(cap, base·2ⁿ)`. Without randomness, a thousand browsers that all failed together all come back together and flatten the server again (a *retry storm*). With base 500 ms and cap 4 s, a request retries after at most 0.5 s, then at most 1 s.
-- Honour **`Retry-After`** from the server when it is smaller than the cap.
+- Honour **`Retry-After`**: wait at least that long (plus jitter, so a thousand clients told "2 s" do not all return at 2.000 s); if the server asks for more than the cap, do not retry at all.
 - **Mutations are never retried** (`mutations.retry: false`, stated explicitly so a later change to the library default cannot switch it on). A timed-out POST may have succeeded; repeating it is only safe with an idempotency key (T-42).
 
 **Rejected.**
@@ -117,7 +117,7 @@ closed ──3 failures in a row──► open ──5 s later──► half-ope
 
 **What.** `server.ts` already handles SIGTERM (stop accepting, drain, close pool, exit). Nothing tested it. Two tests run the **built API as a real child process** (the same harness T-39 used):
 
-1. **SIGTERM mid-request.** A test holds a row lock, sends a request that must wait for that lock, sends SIGTERM while it waits, releases the lock, and asserts: the request **completes with 200**, new connections are **refused**, and the process **exits 0**.
+1. **SIGTERM mid-request.** A test holds a lock on the `tag` table, sends a request that must wait for that lock, sends SIGTERM while it waits, releases the lock, and asserts: the request **completes with 200**, new connections are **refused**, and the process **exits 0**.
 2. **Failure drill.** The API runs against a Postgres reached through a small TCP proxy and a Redis that is a fake speaking just enough of the protocol. Kill the proxy: `/health/live` still 200, `/health/ready` 503, a data request fails **fast with 503** (not after 30 s), and the API **recovers without a restart** when the proxy returns. Then kill the fake Redis: requests stay fast once the breaker opens; when it returns, the breaker closes.
 
 **Honest limit.** There is no real Redis server on this machine (and Docker did not answer), so recovery is proved against a *fake* that implements `SCRIPT LOAD` and `EVALSHA` exactly as `rate-limit-redis` calls them. The test file says so at the top. It proves our breaker and our wiring; it does not prove Redis's own behaviour.
@@ -128,3 +128,82 @@ closed ──3 failures in a row──► open ──5 s later──► half-ope
 - **Alert rules** ("breaker open for 5 minutes") and runbooks: T-40. The breaker logs each state change, which is what an alert would read.
 - **Deployment-time behaviour** (preStop hooks, rolling updates, readiness gates): T-46 / T-47.
 - **A bulkhead** (separate pools per feature) and **hedged requests**: real techniques, no evidence they are needed here.
+
+## What changed from the plan while building (read this before the results)
+
+- **`headersTimeout` alone does nothing on time.** The plan said "set `headersTimeout` 10 s". A probe (`/tmp` script, then `timeouts.test.ts`) showed Node only *checks* its timeouts every `connectionsCheckingInterval`, 30 s by default: with `headersTimeout` 300 ms a connection that stalled after half a request line was still open after 3 000 ms, and got a `408` at 306 ms once the interval was 100 ms. So "10 s" really meant "10 to 40 s". The interval can only be given when the server is created (`http.createServer(options)`), not on the object afterwards, and `app.listen()` cannot pass it. That is why `src/http/listen.ts` exists.
+- **The web error carries more than a status.** Decision 2 needed to tell "a network failure" from "a `TypeError` in our own code", and "a GET" from "a POST". `apiFetch` now wraps a bare network `TypeError` as an `ApiError` with code `NETWORK` (and a message a person can read: "Could not reach the server (reference …)"), and every `ApiError` records its HTTP method and the server's `Retry-After`. "GET only" is therefore a property of the *error*, not a convention about which hooks happen to call GETs.
+- **A third bound on the web side:** the session refresh (`/auth/refresh`) also got the 35 s deadline. Every caller that gets a 401 waits on that one shared call, so a hung refresh would have hung them all.
+- **`stop_grace_period: 15s` in `compose.yaml`.** The API forces its own exit after 10 s, and Docker's default grace before SIGKILL is also 10 s: on Docker the API's logged, exit-code-1 stop could never be the one that happens. Not run (Docker did not answer).
+- **No `DB_POOL_MAX` setting.** The pool size is an option of `createDb` (the tests need a pool of 1 or 3) but not an environment variable: nobody has asked for it and a knob nobody turns is a knob nobody understands.
+
+## Results
+
+Per subtask, what was built and what proves it. "Mutation" means: break the enforcement (not the test), confirm a test goes red *for the reason you broke*, restore.
+
+| # | Zoho subtask | What it now does | Proof |
+|---|---|---|---|
+| 1 | Audit timeouts at every level | Every wait in the table above has a number; a busy or unreachable database is a `503 UNAVAILABLE` + `Retry-After: 2` with the API's one error shape; Node's limits are chosen and enforced on time; nginx connect/send are bounded; the browser gives up at 35 s (and the refresh too) | `timeouts.test.ts` (10: each bound has a **control** that waits for ever without it), `budget.test.ts` (5: the order of the numbers), `apps/web/test/timeout.test.ts` (5). One existing unit test changed on purpose (below) |
+| 2 | Web retry, backoff + jitter, GET only | Reads retry on a network failure, 502, 503, 504, twice, after a random wait in `[0, min(4 s, 500 ms × 2ⁿ)]`, honouring `Retry-After`; never a 500, a 4xx, a 429, a timeout or a write | `apps/web/test/retry.test.ts` (42): the policy as pure functions, then through a real `QueryClient` counting real `fetch` calls |
+| 3 | Redis down adds no latency; breaker if it does | It did (about 1 s per limiter on **every** request), so: one breaker per Redis, in-memory fallback, command timeout 250 ms, connect timeout 1 s, probes never use Redis | `breaker.test.ts` (16): the state machine on a fake clock, the store through real `express-rate-limit`, and the real ioredis client against refused / black hole / reset **with a control** |
+| 4 | SIGTERM test; failure drill | In-flight request finishes (200), new connections refused, exit 0; a stuck request is cut at 10 s with exit 1; database gone → alive, not ready, 503 fast, recovers with no restart; database silent → 503 at the connect bound; Redis gone → fast, one log line, used again after it returns | `shutdown.test.ts` (3), `drill.test.ts` (5), both on the **built** API as a child process |
+
+**The Redis numbers, before and after** (`npm run resilience-spike -w @qb/api`, request times in ms, in order; the first column of each pair is a failing Redis, one limiter and two stacked limiters):
+
+| | before (command timeout 1 000, no breaker) | after (250 ms + breaker) |
+|---|---|---|
+| 1 limiter, black hole | `1007 1006 1011 1004 107 1007` | `257 255 256 1 1 1` |
+| 1 limiter, refused | `626 1006 404 1010 1006 1006` | `511 167 257 3 2 1` |
+| 2 limiters (login), black hole | `2006 2007 1179 2005 1256 2007` | `504 254 1 0 0 0` |
+| 2 limiters, reset | `1809 1500 2005 2007 1043 2003` | `604 28 2 1 0 0` |
+
+The first two or three requests still pay (that is how the breaker learns); everything after costs nothing. A request is never refused because Redis is down: every one of these answered `200`.
+
+**Mutations: 47 run, 42 went red at the first reading, 5 did not.** The five are the useful ones:
+
+| Mutation | Result | What it taught |
+|---|---|---|
+| remove `P2028` from the transient set | still green | No test named any Prisma or SQLSTATE code except one (57014), so a code could be dropped unnoticed. Added a table test over every code in the set and a few that must **not** be in it (unique violation, record not found); removing `P2028`, `P2024` or `53300` is now red. |
+| delete the `DatabaseNotReachable` branch of `isTransientDbError` | still green | The branch was redundant (the message pattern already matches). **Deleted**, not tested. |
+| delete `&& !signal?.aborted` from the web timeout guard | still green | No test could reach the case it guarded (both signals firing together). Replaced by an exact rule: the error is ours only if it **is** the deadline signal's own abort reason, so whichever signal fires first wins and there is no race to guard. |
+| delete `server.closeIdleConnections()` in `main.ts` | still green | On Node ≥ 19, `server.close()` already closes idle connections. The line is redundant; it stays (it documents intent, costs nothing, and was there before this ticket), and the test proves the *property* (an idle keep-alive connection does not hold the shutdown up, exit under 2.5 s), not the line. |
+| Redis command timeout 250 → 2 000 in the drill | still green | The drill only times requests *after* the breaker opens. The value is held elsewhere: `budget.test.ts` (exact numbers) and the "first requests cost at most…" assertion in `breaker.test.ts` both go red. |
+
+Totals at the end: the whole API suite, the whole web suite and all Playwright journeys pass, `tsc`, ESLint and Prettier are clean (the PR has the exact numbers; they are not copied here because they go stale).
+
+**An existing test changed on purpose.** `unit.test.ts` "turns anything else into a generic 500 that leaks nothing" fed the error handler `connect ECONNREFUSED 10.0.0.5:5432` as its example of "an unknown error". That *is* now a known one (a 503). The test now uses a genuinely unknown error for the 500 and a new twin asserts the 503 leaks exactly as little (no address, no password, the uniform body).
+
+## Gotchas (each cost time; each is now a test or a written rule)
+
+1. **Prisma queries are lazy.** `db.$queryRaw\`…\`` does not run until awaited. My first pool-full experiment "held 10 connections" by creating ten promises and awaiting none; the 11th query found an empty pool and the experiment concluded "no problem". Wrap in `async () => …` to start it. The tests say so in a comment next to every use.
+2. **`SELECT pg_sleep(1)` through `$queryRaw` fails.** The result column has type `void`, which Prisma cannot deserialise: the statement *sleeps*, then errors. Write `SELECT 1 AS x FROM pg_sleep(1)`.
+3. **The transaction timeout is not a statement timeout.** A 6 s statement inside `$transaction` (default timeout 5 s) ran all 6 s and failed at *commit* with `P2028`. Only `statement_timeout` cancels the statement.
+4. **zsh does not split variables, twice.** A mutation helper took `$T` (two test files) and `$M` (a command prefix) and zsh passed each as *one* word. The first produced "no test file found", exit code 1, which my script printed as `RED (good)` for **eight mutations that had not run**. Two rules: print the failing *assertion*, not the exit code; and write the arguments out (or use a function). A red test is only evidence if it is red for the reason you broke.
+5. **A control is not optional.** "The pool waiter gives up at 300 ms" proves nothing if, without the bound, the waiter would also have finished at 300 ms. Every bound in `timeouts.test.ts` has a twin without it that must still be waiting.
+6. **A control must be asserted on what is stable.** My first Redis control said "every request pays at least 150 ms". ioredis's reconnect timer sometimes fails a command at once (a 57 ms request in the middle of an outage), so the assertion became "the three requests after the first cost more than 300 ms in total".
+7. **`prettier --write` from `apps/api` reformatted the frozen policy matrix** (`policy.matrix.expected.ts`) and I committed it. Restored in its own commit. Prettier runs from the repo root, where `.prettierignore` applies; the same trap is in the T-34 record.
+8. **Docker stopped answering mid-ticket.** During a full API test run, the project's Postgres container stopped accepting connections (sessions stuck in a buffer-lock wait for 8+ minutes in the scratch database `qb_test`, an autovacuum of `pg_class` stuck as long; new connections to any database timed out; every `docker` command hung). I could not restart it. Everything after that point was verified against a **second, unrelated Postgres on the same machine** (Homebrew, version 14, where `qb_test` and `qb_e2e` did not exist and were created and dropped), not the project's Postgres 17; the suite passed there (989 tests, 19 browser journeys). The cause is unknown; the project's database needs a restart from Docker Desktop, which only the person at the machine can do. CI uses Postgres 17 and is the check of record.
+
+## Known limits (stated, not fixed)
+
+- **nginx and Docker settings were not run.** No nginx binary, and Docker did not answer. The directives (`proxy_connect_timeout`, `proxy_send_timeout`, `stop_grace_period`) follow their documentation; a test holds that they *exist* and that the numbers are in order, not that nginx honours them.
+- **Redis recovery is proved against a fake**, not a real Redis. `test/fakeRedis.ts` speaks `INFO`, `SCRIPT LOAD`, `EVALSHA`, `DECR`, `DEL`, and forgets its scripts on restart so the library's NOSCRIPT reload path runs. It proves our breaker and wiring; the first run against a real Redis is still to do (`REDIS_TEST_URL` is supported by the older test).
+- **During an outage the rate limit is per process.** With N API instances an attacker gets up to N times the allowance instead of one. The alternative (everyone refused, or everyone let through) is worse; the trade is stated, not hidden.
+- **The breaker adds no timeout of its own.** If a helper hangs *and* its client has no timeout, the breaker never learns. ioredis's `commandTimeout` is what makes a hang a failure; a new helper needs its own.
+- **Retries multiply load when the server is weakest.** Two retries with jitter and a `Retry-After` cap keep it bounded; they do not remove it. The server-side answer is the breaker and, later, shedding load (T-40 alerts, not built).
+- **The browser deadline covers reading the body too.** If it fires after the headers arrived, `res.json()` rejects with the platform's `TimeoutError`, not our `ApiError`. Rare (a body that stalls), shown as a raw message.
+- **`/api/health` is the container healthcheck and also checks the database.** A database outage therefore marks the API container unhealthy; under an orchestrator that *restarts* unhealthy containers, that would restart a healthy process for a problem a restart cannot fix. Liveness (`/api/health/live`) and readiness exist separately for exactly this reason; wiring each to the right consumer is T-40 / T-47.
+- **`Retry-After` is a constant `2`.** It does not reflect how long the database will be unavailable.
+
+## Check yourself (answer these with no notes)
+
+1. List the waits between a click and a row in Postgres, shortest first. Why must the database's wait be *shorter* than nginx's, and nginx's shorter than the browser's? What would the user see if the order were reversed?
+2. A request waited 30 s and then failed with a `500`. Which of the five edges would you suspect first, and which new status does the same situation produce now? Why is `503` the right answer and `500` the wrong one for the client's *next move*?
+3. You set `headersTimeout: 10_000` and a slow client still held a connection for 35 s. What did you miss, and where in this repo is it fixed?
+4. Why does the web retry a `503` of a GET but not a `500`, not a `429`, not a timeout and never a POST? Which one of these would be safe *with* an idempotency key, and which ticket builds that?
+5. A thousand browsers get a `503` at the same instant. With a fixed 1 s retry delay, what happens a second later? With full jitter? Why is the lower bound zero and not `ceiling / 2`?
+6. Redis goes down. Explain, in order, what the first request, the fourth request and the request ten seconds later each do. Which line of code decides that the tenth does not ask Redis?
+7. Why does the breaker serve the limiter from in-memory counters instead of "letting everyone through"? What is the cost, stated as a number of instances?
+8. Your test for "the pool waiter gives up" passed. What is the first thing you check before believing it? (Hint: gotcha 1 and 5.)
+9. Eight of your mutations print "red" and none of the tests ran. How did that happen, and what should the script print instead of an exit code?
+10. `docker stop` waits 10 s and then kills. The API's own hard stop is also 10 s. What is wrong with that, and what changed in `compose.yaml`?

@@ -156,6 +156,36 @@ describe('what the caller sees: 503, uniform body, Retry-After', () => {
   });
 });
 
+describe('which database errors are "busy, try again" (a table, so a code cannot be dropped unnoticed)', () => {
+  const prisma = (code: string) => Object.assign(new Error('x'), { code });
+  const sqlstate = (originalCode: string) =>
+    Object.assign(new Error('x'), {
+      code: 'P2010',
+      meta: { driverAdapterError: { cause: { originalCode } } },
+    });
+  it.each(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028'])('Prisma %s is transient', (c) => {
+    expect(isTransientDbError(prisma(c))).toBe(true);
+  });
+  it.each([
+    ['57014', 'statement_timeout cancelled it'],
+    ['57P01', 'the server is shutting down'],
+    ['57P03', 'the server is starting up'],
+    ['53300', 'too many connections'],
+  ])('SQLSTATE %s (%s) is transient', (c) => {
+    expect(isTransientDbError(sqlstate(c))).toBe(true);
+  });
+  it.each([
+    ['P2002', 'unique violation'],
+    ['P2025', 'record not found'],
+    ['P2003', 'foreign key'],
+  ])('Prisma %s (%s) is NOT: a retry would fail the same way', (c) => {
+    expect(isTransientDbError(prisma(c))).toBe(false);
+  });
+  it.each(['23505', '23503', '42P01'])('SQLSTATE %s is NOT transient', (c) => {
+    expect(isTransientDbError(sqlstate(c))).toBe(false);
+  });
+});
+
 describe('Node waits on a slow client only as long as src/limits.ts says', () => {
   /** Opens a connection, sends half a request line and stalls. Resolves with how long until the server closes it (or `null`). */
   async function stall(port: number, giveUpMs: number) {

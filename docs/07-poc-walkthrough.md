@@ -40,7 +40,7 @@ File references use function names (line numbers drift). Paths are relative to `
 | **Node.js runtime**: startup, shutdown, env config | `server.ts` (starts the app, handles SIGTERM/SIGINT, drains connections, hard stop after 10 s); `config/env.ts` (Zod-validated environment; refuses to start on bad or placeholder secrets) | Yes |
 | **HTTP and REST APIs**: methods, status codes, headers, body/query/route params | `modules/*/routes.ts`; statuses 200/201/204/400/401/403/404/409/413/429/500; `Cache-Control: no-store`, helmet headers, cookies | Yes |
 | **PostgreSQL**: tables, keys, relations, constraints, indexes | `prisma/schema.prisma` (11 models), hand-written SQL migrations; GIN full-text and trigram indexes | Yes |
-| **Prisma ORM**: schema, relations, migrations, CRUD, filtering, sorting, pagination, transactions | `prisma/schema.prisma`, `prisma/migrations/*`, `db/prisma.ts` (driver adapter, statement timeout); writes via Prisma inside `db.$transaction`; reads of the question table via tagged-template raw SQL | Yes |
+| **Prisma ORM**: schema, relations, migrations, CRUD, filtering, sorting, pagination, transactions | `prisma/schema.prisma`, `prisma/migrations/*`, `db/prisma.ts` (driver adapter, statement timeout, connection timeout), `db/transient.ts` (which database errors mean "busy, try again": a 503); writes via Prisma inside `db.$transaction`; reads of the question table via tagged-template raw SQL | Yes |
 | **CRUD** | Questions, users, departments, tags, technologies: every one has create/read/update/soft-delete/restore | Yes |
 | **Pagination, sorting, filtering** | Questions and admin lists: cursor (keyset) paging (`limit`, `cursor`, `nextCursor`), relevance or newest sort, filters (text, tags, department, status, mine). The old `offset` is deprecated | Yes |
 | **Validation** | Zod `strictObject` schemas next to each route; `http/validate.ts` runs them before any logic | Yes |
@@ -203,7 +203,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 
 ### C2. Stay signed in, and sign out
 - **Requirement**: a short-lived access token that renews without logging people out, and a real sign-out.
-- **Web**: `shared/api/client.ts` (refresh once on 401, retry; single-flight so parallel requests don't burn the rotating token). Sign out: sidebar button → `POST /api/auth/logout`.
+- **Web**: `shared/api/client.ts` (refresh once on 401, retry; single-flight so parallel requests don't burn the rotating token; a 35 s deadline on every call; network failures become a `NETWORK` error). Reads that fail with a network error, 502, 503 or 504 are retried twice with jittered backoff by `app/queryClient.ts`; writes never are (T-41). Sign out: sidebar button → `POST /api/auth/logout`.
 - **API**: `POST /auth/refresh`, `POST /auth/logout` (per-IP limit). `auth/service.ts: refresh` claims the token atomically (`updateMany where usedAt is null`): if two requests race, only one wins; reuse of a spent token revokes the whole family. `logout` revokes the family.
 - **Database**: `refresh_token` rows marked used/revoked and a new one inserted. A background job (`maintenance.ts`) purges expired ones every 6 hours.
 - **Tests**: `auth.test.ts` (rotation, reuse detection), `ops.test.ts` (purge), `security.auth.test.ts`.
