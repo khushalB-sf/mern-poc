@@ -61,6 +61,7 @@ services:
       # Swagger is off unless asked for: set DOCS_ENABLED=true in .env for a local demo.
       DOCS_ENABLED: ${DOCS_ENABLED:-false}
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
+      DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-2000}
       # /metrics answers only with this bearer token; unset means the endpoint is off.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # Shared rate-limit store for running more than one API process; blank keeps per-process counters.
@@ -69,6 +70,10 @@ services:
       TELEMETRY: ${TELEMETRY:-off}
       APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
       TELEMETRY_TRACES_PER_SECOND: ${TELEMETRY_TRACES_PER_SECOND:-5}
+    # `docker stop` sends SIGTERM and, after this long, SIGKILL. The API drains in-flight requests and forces its own exit after 10 s
+    # (apps/api/src/main.ts); Docker's default grace is also 10 s, so the two would coincide and the API's logged, exit-code-1 stop
+    # could never be the one that happens. Longer here than there (T-41; not run: Docker was not answering on the machine that wrote it).
+    stop_grace_period: 15s
     ports:
       # Loopback only: the browser reaches the API through nginx; direct access bypasses its limits.
       - '127.0.0.1:${API_HOST_PORT:-4000}:4000'

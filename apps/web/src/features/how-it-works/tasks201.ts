@@ -376,4 +376,48 @@ export const TASKS_201: Task201[] = [
     pr: { number: 8, url: `${REPO}/pull/8` },
     record: 'docs/201/T-39-correlation-and-tracing.md',
   },
+  {
+    ticket: 'UNT-T56802',
+    id: 'T-41',
+    title: 'Resilience: every network call fails eventually (201 2.4)',
+    modules: ['2.4'],
+    did: [
+      'Measured what each edge does today before changing anything, and found waits with no bound: a silent database, a full connection pool and a hung browser request all waited for ever, and with Redis down every request paid about a second per rate limiter.',
+      'Gave every wait a number and made them nest (database connect 2 s, statement 15 s, nginx 30 s, browser 35 s) with a test that holds the order; a busy or unreachable database is now a 503 with Retry-After instead of a 500.',
+      'Made the browser retry only what is safe: a network failure or 502/503/504 of a GET, twice, after a random wait. Never a 500, a timeout or a write.',
+      'Added a circuit breaker around the shared rate-limit store with an in-memory fallback, so Redis being down costs nothing and the limit still holds per process.',
+      'Tested SIGTERM (an in-flight request finishes) and ran failure drills on the built API: kill the database, then Redis, and watch it degrade and recover.',
+    ],
+    decisions: [
+      {
+        choice: 'The inner wait must give up first: connect < statement < nginx < browser.',
+        why: 'Each layer can then report something true. If the browser gave up first, the person would see a generic timeout while the server kept working on a result nobody will read.',
+      },
+      {
+        choice: 'Fall back to in-memory counters while Redis is down, not "let everyone through".',
+        why: 'A login limiter that fails open is a free brute-force window. In memory it still holds, per process: with N instances an attacker gets up to N times the allowance, never unlimited.',
+      },
+      {
+        choice: 'One retry layer, in the query client that already retried.',
+        why: 'Two layers multiply (3 x 3 = 9 requests for one click). The delay is random between zero and a growing ceiling, so a thousand browsers that failed together do not come back together.',
+      },
+      {
+        choice: 'Say what was not proved.',
+        why: 'nginx and Docker settings were not run, and Redis recovery was proved against a fake that speaks the protocol, not a real Redis. The record says so.',
+      },
+    ],
+    before: [
+      'A silent database held a request for ever; the browser had no deadline.',
+      'Redis down: about a second added to every request, two on login.',
+      'The web retried every non-4xx error twice, with no randomness, and could not tell a bug from a busy server.',
+      'Nothing tested SIGTERM or an outage.',
+    ],
+    after: [
+      'Every wait has a bound, written in one table and checked by a test.',
+      'Redis down: the first few requests find out, everything after costs nothing, and one log line says so.',
+      'A drill kills the database and Redis and shows the service alive, honest (503) and recovering without a restart.',
+    ],
+    pr: { number: 9, url: `${REPO}/pull/9` },
+    record: 'docs/201/T-41-resilience.md',
+  },
 ];

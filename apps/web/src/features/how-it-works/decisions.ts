@@ -382,12 +382,13 @@ export const DECISION_AREAS: DecisionArea[] = [
         cost: 'The generated text is plainer than real questions.',
       },
       {
-        title: 'Statement timeout',
+        title: 'Every wait has a bound, and the bounds nest',
         chosen:
-          'Every connection aborts a statement that runs longer than DB_STATEMENT_TIMEOUT_MS.',
-        why: 'One extremely slow query cannot hold a database connection forever.',
-        instead: 'No limit.',
-        cost: 'A legitimately slow query fails and has to be tuned.',
+          'A statement that runs longer than DB_STATEMENT_TIMEOUT_MS (15 s) is aborted, and a request waits at most DB_CONNECT_TIMEOUT_MS (2 s) for a database connection. Around them: nginx waits 30 s for the API and the browser 35 s for everything. A busy or unreachable database is a 503 with Retry-After, not a 500.',
+        why: 'Nothing waits forever, and the wait closest to the problem gives up first, so the error names the real cause. A 503 tells a client the situation is temporary; a 500 says "bug" and nobody should retry it.',
+        instead:
+          'No limits (a silent database held a request for ever); one big timeout at the edge (the real cause is then hidden).',
+        cost: 'A legitimately slow query fails and has to be tuned. Five numbers have to be kept in order: a test holds them.',
       },
     ],
   },

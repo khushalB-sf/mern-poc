@@ -152,6 +152,10 @@ export interface Api {
   out: () => string;
   stop: () => Promise<number | null>;
   alive: () => boolean;
+  /** Sends a signal and returns at once (`stop` sends SIGTERM and waits). T-41 uses it to signal while a request is in flight. */
+  signal: (sig: NodeJS.Signals) => void;
+  /** Resolves with the exit code once the process is gone, or `undefined` if it is still running after `ms`. */
+  waitExit: (ms: number) => Promise<number | null | undefined>;
 }
 
 /** Runs the built server in a child process. `env` is the whole environment the server needs (DATABASE_URL, secrets, TELEMETRY…). */
@@ -181,6 +185,12 @@ export async function startApi(h: Harness, env: Record<string, string>): Promise
     port,
     out: () => out,
     alive: () => exited === undefined,
+    signal: (sig) => void child.kill(sig),
+    waitExit: async (ms) => {
+      for (let i = 0; i < ms / 50 && exited === undefined; i++)
+        await new Promise((r) => setTimeout(r, 50));
+      return exited;
+    },
     stop: async () => {
       child.kill('SIGTERM');
       for (let i = 0; i < 200 && exited === undefined; i++)
