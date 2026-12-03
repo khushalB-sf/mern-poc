@@ -18,6 +18,7 @@ import { originCheck } from './csrf.js';
 import { createMetrics, recordBase } from './metrics.js';
 import { perUserLimit, restartLimiterNumbering } from './rateLimit.js';
 import { rejectNul } from './nul.js';
+import { traceContext } from './trace.js';
 import { errorHandler, notFoundHandler } from './errors.js';
 
 export interface AppDeps {
@@ -47,12 +48,22 @@ export function createApp({ config, logger, db }: AppDeps): Express {
         return id;
       },
       redact: {
-        paths: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+        // `traceparent` too: the request logger writes every header, and this one is chosen by the caller. What is logged is
+        // `traceId`, the value that passed the check in trace.ts.
+        paths: [
+          'req.headers.cookie',
+          'req.headers.authorization',
+          'req.headers.traceparent',
+          'res.headers["set-cookie"]',
+        ],
         censor: '[redacted]',
       },
+      // The completed-request line is written by the logger pino-http made, not by `req.log`, so it needs the id too.
+      customProps: (_req, res) => ({ traceId: res.locals.traceId }),
       quietReqLogger: true,
     }),
   );
+  app.use(traceContext);
   app.use(helmet());
   // Authenticated, per-user JSON must not be stored by browsers or shared caches (back button after
   // logout, shared proxies). The Swagger page is static and left alone.
