@@ -8,191 +8,42 @@
  * (4) the caller's sampled flag neither inflates nor suppresses what we keep: our own rate limit decides; (5) TELEMETRY off sends nothing; (6) an exporter that cannot
  * be reached cannot stop the API from exiting cleanly. What is NOT proved: that Azure accepts the payload (no workspace).
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
-import { type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWorld, cookieFor, makeDb, resetDb, testEnv, type World } from './helpers.js';
+import {
+  ingest,
+  logLines,
+  prepareHarness,
+  sid,
+  startApi as start,
+  tid,
+  type Api,
+  type Harness,
+} from './telemetry.harness.js';
 
-const API = resolve(import.meta.dirname, '..');
-const BUILD = join(API, '.telebuild');
 const KEY = '00000000-0000-4000-8000-0000000000aa';
 const db = makeDb();
 let world: World;
-let scratch: string;
-let ca: string;
-let certs: { key: Buffer; cert: Buffer };
+let h: Harness;
 
 beforeAll(async () => {
-  // The code as production runs it: compiled to JS, not run through a TypeScript loader.
-  execFileSync(
-    process.execPath,
-    [
-      resolve(API, '../../node_modules/typescript/bin/tsc'),
-      '-p',
-      'tsconfig.build.json',
-      '--outDir',
-      BUILD,
-    ],
-    { cwd: API, stdio: 'pipe' },
-  );
-  scratch = mkdtempSync(join(tmpdir(), 'qb-tele-'));
-  ca = join(scratch, 'cert.pem');
-  execFileSync(
-    'openssl',
-    [
-      'req',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-keyout',
-      join(scratch, 'key.pem'),
-      '-out',
-      ca,
-      '-days',
-      '2',
-      '-subj',
-      '/CN=localhost',
-      '-addext',
-      'subjectAltName=IP:127.0.0.1,DNS:localhost',
-    ],
-    { stdio: 'pipe' },
-  );
-  certs = { key: readFileSync(join(scratch, 'key.pem')), cert: readFileSync(ca) };
+  h = prepareHarness(); // the code as production runs it: compiled to JS, not run through a TypeScript loader
   await resetDb(db);
   world = await buildWorld(db);
 }, 180_000);
 afterAll(async () => {
-  rmSync(BUILD, { recursive: true, force: true });
-  rmSync(scratch, { recursive: true, force: true });
+  h.cleanup();
   await db.$disconnect();
 });
 
-/** The part of an Application Insights envelope this test reads. */
-interface Item {
-  tags: Record<string, string>;
-  data?: {
-    baseType?: string;
-    baseData: {
-      name: string;
-      url?: string;
-      type?: string;
-      id?: string;
-      properties?: Record<string, string>;
-    };
-  };
-}
-type Captured = { raw: string; items: Item[] };
-/** A fake ingestion endpoint. `tls: false` is the wrong protocol on purpose (the exporter always speaks TLS). */
-async function ingest(tls: boolean) {
-  const bodies: string[] = [];
-  const handler: http.RequestListener = (req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      let body = Buffer.concat(chunks);
-      if (req.headers['content-encoding'] === 'gzip') body = gunzipSync(body);
-      bodies.push(body.toString());
-      res
-        .setHeader('content-type', 'application/json')
-        .end(JSON.stringify({ itemsReceived: 0, itemsAccepted: 0, errors: [] }));
-    });
-  };
-  const server = tls ? https.createServer(certs, handler) : http.createServer(handler);
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const port = (server.address() as AddressInfo).port;
-  return {
-    port,
-    captured: (): Captured => ({
-      raw: bodies.join('\n'),
-      items: bodies.flatMap((b) =>
-        b
-          .trim()
-          .split('\n')
-          .flatMap((l) => {
-            try {
-              return JSON.parse(l) as Item[];
-            } catch {
-              return [];
-            }
-          }),
-      ),
-    }),
-    close: () =>
-      new Promise<void>((r) => {
-        server.close(() => r());
-        server.closeAllConnections();
-      }),
-  };
-}
-
-interface Api {
-  port: number;
-  out: () => string;
-  stop: () => Promise<number | null>;
-  alive: () => boolean;
-}
-async function startApi(env: Record<string, string>): Promise<Api> {
-  const probe = http.createServer();
-  await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise((r) => probe.close(r));
-  let out = '';
-  const child: ChildProcess = spawn(process.execPath, [join(BUILD, 'server.js')], {
-    cwd: API,
-    env: {
-      ...process.env,
-      ...testEnv,
-      PORT: String(port),
-      RATE_LIMIT_API_PER_MIN: '100000',
-      RATE_LIMIT_OTHER_PER_MIN: '100000',
-      NODE_EXTRA_CA_CERTS: ca,
-      ...env,
-    },
+/** The server under test: the test environment plus the per-test overrides. */
+const startApi = (env: Record<string, string>) =>
+  start(h, {
+    ...testEnv,
+    RATE_LIMIT_API_PER_MIN: '100000',
+    RATE_LIMIT_OTHER_PER_MIN: '100000',
+    ...env,
   });
-  child.stdout!.on('data', (d) => (out += d));
-  child.stderr!.on('data', (d) => (out += d));
-  let exited: number | null | undefined;
-  child.on('exit', (code) => (exited = code));
-  for (let i = 0; i < 100; i++) {
-    try {
-      if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break;
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  return {
-    port,
-    out: () => out,
-    alive: () => exited === undefined,
-    stop: async () => {
-      child.kill('SIGTERM');
-      for (let i = 0; i < 200 && exited === undefined; i++)
-        await new Promise((r) => setTimeout(r, 100));
-      if (exited === undefined) child.kill('SIGKILL');
-      return exited ?? null;
-    },
-  };
-}
-
-const logLines = (out: string) =>
-  out
-    .split('\n')
-    .filter((l) => l.startsWith('{'))
-    .map((l) => JSON.parse(l) as { msg?: string; traceId?: string });
-const tid = () =>
-  Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16))
-    .join('')
-    .replace(/^0+$/, '1'.repeat(32));
-const sid = () =>
-  Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 const call = (api: Api, path: string, init: RequestInit & { traceparent?: string } = {}) => {
   const { traceparent, ...rest } = init;
   return fetch(`http://127.0.0.1:${api.port}${path}`, {
@@ -217,7 +68,7 @@ const CANARY = {
 
 describe('TELEMETRY=azure, against a fake ingestion endpoint', () => {
   it('the browser trace id is the log line id AND the backend operation id; the database query is its child; no canary is exported', async () => {
-    const sink = await ingest(true);
+    const sink = await ingest(h, true);
     const api = await startApi(AZURE(sink.port));
     const trace = tid();
     const browserSpan = sid();
@@ -309,7 +160,7 @@ describe('TELEMETRY=azure, against a fake ingestion endpoint', () => {
   }, 60_000);
 
   it('sampling is OUR rate limit: 60 requests that all claim "sampled" export a handful, not 60', async () => {
-    const sink = await ingest(true);
+    const sink = await ingest(h, true);
     const api = await startApi({ ...AZURE(sink.port), TELEMETRY_TRACES_PER_SECOND: '10' });
     // Concurrent, so the whole burst lands inside a fraction of a second: a slow loop would let the limit refill and make the count timing-dependent.
     await Promise.all(
@@ -326,7 +177,7 @@ describe('TELEMETRY=azure, against a fake ingestion endpoint', () => {
   }, 60_000);
 
   it('an exporter that cannot be talked to cannot stop the API from exiting cleanly (the spike crashed here)', async () => {
-    const wrongProtocol = await ingest(false); // the exporter speaks TLS to a plain-http server: a handshake error at flush
+    const wrongProtocol = await ingest(h, false); // the exporter speaks TLS to a plain-http server: a handshake error at flush
     const api = await startApi(AZURE(wrongProtocol.port));
     await call(api, '/api/questions', { traceparent: `00-${tid()}-${sid()}-01` });
     expect(api.alive()).toBe(true);
@@ -337,7 +188,7 @@ describe('TELEMETRY=azure, against a fake ingestion endpoint', () => {
 
 describe('TELEMETRY off (the default)', () => {
   it('sends nothing, starts nothing, and the ids still work', async () => {
-    const sink = await ingest(true);
+    const sink = await ingest(h, true);
     // An endpoint is configured but the flag is off: if anything connected, the sink would see it.
     const api = await startApi({
       APPLICATIONINSIGHTS_CONNECTION_STRING: AZURE(sink.port).APPLICATIONINSIGHTS_CONNECTION_STRING,
