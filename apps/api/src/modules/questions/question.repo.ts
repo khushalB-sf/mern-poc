@@ -11,6 +11,7 @@ import type { QuestionStatus } from '../../generated/prisma/enums.js';
 import type { Queryable } from '../../db/prisma.js';
 import { encodeCursor, encodeQuestionCursor, type QuestionCursor } from '../../http/cursor.js';
 import { AppError, notFound } from '../../http/errors.js';
+import { withSpan } from '../../spans.js';
 import { reviewQueue, visibilityOf, type Actor } from '../../policy/index.js';
 
 export type { Actor };
@@ -145,7 +146,30 @@ async function withTags(db: Queryable, rows: Row[]): Promise<QuestionView[]> {
   });
 }
 
-export async function searchQuestions(db: Queryable, actor: Actor, f: SearchFilters) {
+/** The search page and its total, as one span: its database statements nest under it, so a slow page shows WHICH statement was slow. */
+export const searchQuestions = (db: Queryable, actor: Actor, f: SearchFilters) =>
+  withSpan(
+    'questions.search',
+    {
+      // Counts and flags only: never `f.q` itself (see spans.ts).
+      'qb.search.has_keyword': Boolean(f.q),
+      'qb.search.keyword_length': f.q?.length ?? 0,
+      'qb.search.tag_groups': f.tagGroups.length,
+      'qb.search.page_size': f.limit,
+      'qb.search.uses_cursor': Boolean(f.cursor),
+      'qb.search.offset': f.offset,
+      'qb.search.mine': Boolean(f.mine),
+      'qb.search.department_filter': Boolean(f.departmentId),
+      'qb.search.status_filter': Boolean(f.status),
+    },
+    async (add) => {
+      const result = await runSearch(db, actor, f);
+      add({ 'qb.search.results': result.items.length, 'qb.search.total': result.total });
+      return result;
+    },
+  );
+
+async function runSearch(db: Queryable, actor: Actor, f: SearchFilters) {
   const conditions = [visible(actor)];
   if (f.departmentId) conditions.push(Prisma.sql`q.department_id = ${f.departmentId}::uuid`);
   if (f.status) conditions.push(Prisma.sql`q.status = ${f.status}::"QuestionStatus"`);
@@ -243,13 +267,36 @@ export type SimilarQuestion = { id: string; text: string; similarity: number };
  * Near-duplicates of `text` among the questions the actor can see (ADR-007). Restricted questions
  * the actor cannot see are never compared, so they can never be hinted at.
  */
-export async function findSimilarQuestions(
+export const findSimilarQuestions = (
   db: Queryable,
   actor: Actor,
   text: string,
   threshold: number,
   limit = 5,
   /** An edit is never a duplicate of the question being edited. */
+  excludeId?: string,
+): Promise<SimilarQuestion[]> =>
+  withSpan(
+    'questions.duplicate_check',
+    {
+      'qb.duplicate_check.text_length': text.length,
+      'qb.duplicate_check.threshold': threshold,
+      'qb.duplicate_check.limit': limit,
+      'qb.duplicate_check.excludes_self': Boolean(excludeId),
+    },
+    async (add) => {
+      const matches = await runSimilar(db, actor, text, threshold, limit, excludeId);
+      add({ 'qb.duplicate_check.matches': matches.length });
+      return matches;
+    },
+  );
+
+async function runSimilar(
+  db: Queryable,
+  actor: Actor,
+  text: string,
+  threshold: number,
+  limit: number,
   excludeId?: string,
 ): Promise<SimilarQuestion[]> {
   const run = async (tx: Queryable) => {

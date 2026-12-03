@@ -40,6 +40,9 @@ const schema = z.object({
   RATE_LIMIT_OTHER_PER_MIN: z.coerce.number().int().min(1).default(120),
   // Per client IP, for /auth/refresh and /auth/logout (no user is known yet when they are called).
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).default(30),
+  // Per client IP, for /health* and /metrics (nobody is signed in). A platform probe is a few calls a minute, so this is far above
+  // real use; it only exists so an anonymous flood is refused, and a 429 is logged where a successful probe is not.
+  RATE_LIMIT_PROBE_PER_MIN: z.coerce.number().int().min(1).default(600),
   // Serves Swagger UI at /api/docs and the spec at /api/openapi.json (public: it describes the contract only).
   // Default: on except in production, so a deployment does not publish its API contract by accident.
   DOCS_ENABLED: bool.optional(),
@@ -47,6 +50,16 @@ const schema = z.object({
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(15_000),
   // Bearer token for GET /api/metrics (Prometheus). Unset = the endpoint does not exist.
   METRICS_TOKEN: z.string().min(16, 'must be at least 16 characters').optional(),
+  // Tracing and telemetry (T-39). Off by default: with `off` the OpenTelemetry packages are never even loaded and nothing
+  // leaves the process. `azure` sends traces to Application Insights and needs the connection string below.
+  TELEMETRY: z.enum(['off', 'azure']).default('off'),
+  // A SECRET (it holds the instrumentation key): never logged, never echoed in an error.
+  APPLICATIONINSIGHTS_CONNECTION_STRING: z
+    .string()
+    .regex(/InstrumentationKey=[0-9a-fA-F-]{36}/, 'must contain InstrumentationKey=<guid>')
+    .optional(),
+  // Sampling is the volume control: at most this many traces a second are kept, whatever callers claim in their traceparent.
+  TELEMETRY_TRACES_PER_SECOND: z.coerce.number().min(0.1).max(1000).default(5),
   // The first admin of a real deployment (created once, when there is no active admin).
   // Shared store for rate limits, so several API processes count together. Unset: in-memory, per process.
   REDIS_URL: z
@@ -82,6 +95,9 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
     [JWT_ACCESS_SECRET, JWT_REFRESH_SECRET].some((s) => s.startsWith('dev-only'))
   ) {
     throw new Error('Replace the dev-only JWT secrets before enabling COOKIE_SECURE');
+  }
+  if (parsed.data.TELEMETRY === 'azure' && !parsed.data.APPLICATIONINSIGHTS_CONNECTION_STRING) {
+    throw new Error('TELEMETRY=azure needs APPLICATIONINSIGHTS_CONNECTION_STRING');
   }
   if (Boolean(parsed.data.ADMIN_EMAIL) !== Boolean(parsed.data.ADMIN_PASSWORD)) {
     throw new Error(

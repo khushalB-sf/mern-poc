@@ -29,7 +29,7 @@ Data flow: the browser only ever talks to nginx. Cookies are therefore first-par
 
 ```
 src/config/    env parsing (Zod), fails fast on bad .env
-src/http/      app.ts (request id + pino-http + helmet + body/cookie parsing), csrf.ts (Origin check), validate.ts, errors.ts
+src/http/      app.ts (request id + pino-http + trace id + helmet + body/cookie parsing), trace.ts (traceparent parser, trace id on every log line), logging.ts (successful probes are not access-logged), csrf.ts (Origin check), validate.ts, errors.ts
 src/modules/
   auth/        routes (login rate limit), service (login/refresh/logout), tokens, cookies, password, middleware (requireAuth: a session cookie, or an API key)
   questions/   routes (per-user rate limit), service, question.repo.ts  <- ONLY file that reads the question tables
@@ -37,6 +37,7 @@ src/modules/
   departments/ routes (GET /departments: only the caller's grants)
   keys/        routes + keys.ts (read-only API keys: hashed, revocable, audited; T-34)
   audit/       audit.repo.ts (write inside the caller's transaction; history read)
+src/server.ts   starts telemetry, then imports main.ts (the app); src/telemetry.ts (OpenTelemetry behind TELEMETRY=azure, off by default); src/spans.ts (custom spans: counts and flags only)
 src/policy/    index.ts: EVERY authorization rule (roles, ownership, the data behind the visibility SQL, the key allowlist); routes.ts: every route's access class (T-34)
 src/docs/      openapi.ts (OpenAPI 3.1 built from the Zod schemas), routes.ts (Swagger UI + spec)
 src/db/        prisma client (driver adapter)
@@ -145,7 +146,7 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 // 409
 { "error": { "code": "DUPLICATE_SUSPECTED", "message": "...", "matches": [{"id","text","similarity"}] } }
 ```
-`X-Request-Id` goes in a **header** so bodies are byte-identical for the SEC-04 and IMP-02 tests.
+`X-Request-Id` goes in a **header** so bodies are byte-identical for the SEC-04 and IMP-02 tests. So does `X-Trace-Id` (T-39): the correlation id, the trace id of the request's W3C `traceparent` (or a fresh one when the header is missing or invalid). It is a separate, validated label, never the request id.
 
 **`POST /questions` body:** `{ text: string 1..1000 (trimmed), answerNotes?: string ≤10000, departmentId?: uuid, tags: string[] ("category:value"), confirmNotDuplicate?: boolean }`. **`PATCH`:** `text`, `answerNotes`, `tags` only, all optional, at least one required; unknown keys (including `departmentId`) → 400. Duplicate check runs on create only (documented limitation; extending to edits is a one-line change).
 

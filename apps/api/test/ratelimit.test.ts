@@ -66,6 +66,9 @@ describe('taxonomy and admin endpoints share one allowance per user', () => {
     });
     expect(c.RATE_LIMIT_OTHER_PER_MIN).toBe(120);
     expect(c.RATE_LIMIT_AUTH_PER_MIN).toBe(30);
+    expect(
+      loadConfig({ ...testEnv, RATE_LIMIT_PROBE_PER_MIN: undefined }).RATE_LIMIT_PROBE_PER_MIN,
+    ).toBe(600);
     expect(() => loadConfig({ ...testEnv, RATE_LIMIT_OTHER_PER_MIN: '0' })).toThrow();
     expect(() => loadConfig({ ...testEnv, RATE_LIMIT_AUTH_PER_MIN: 'many' })).toThrow();
   });

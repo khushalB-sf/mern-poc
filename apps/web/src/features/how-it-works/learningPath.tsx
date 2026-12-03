@@ -222,7 +222,11 @@ export const PATH_STAGES: PathStage[] = [
             <Code>pino</Code> writes JSON logs with a server-made request id (also sent back as{' '}
             <Code>X-Request-Id</Code>). Cookies and tokens are redacted (blanked out). To
             investigate: take the id from the response, search the logs for it, then read the
-            matching audit row if it was a business action.
+            matching audit row if it was a business action. The browser also makes a trace id (a W3C{' '}
+            <Code>traceparent</Code> header) for every call; the API puts it on every log line as{' '}
+            <Code>traceId</Code>, and a server error on screen ends with <Code>(reference …)</Code>,
+            that same id. Tracing to Application Insights is built but off by default (
+            <Code>TELEMETRY=azure</Code>).
           </>
         ),
       },
@@ -437,7 +441,7 @@ export const QUESTIONS: QA[] = [
   },
   {
     q: 'What does a client see when the server has a bug?',
-    a: 'A plain 500 “Internal server error” with no details. The details go to the log under the request id, which is also in the X-Request-Id header.',
+    a: 'A plain 500 “Internal server error” with no details. The details go to the log under the request id, which is also in the X-Request-Id header. The error shown on screen ends with a reference, the trace id the browser made for that call, which is on every log line of the request as traceId.',
   },
   {
     q: 'Why Prisma for writes but raw SQL for question reads?',

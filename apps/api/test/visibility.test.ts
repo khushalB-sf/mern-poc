@@ -67,6 +67,7 @@ const shape = (res: request.Response) => {
   const headers = { ...res.headers };
   delete headers.date;
   delete headers['x-request-id'];
+  delete headers['x-trace-id']; // made per request (T-39), like the request id
   return { status: res.status, headers, body: res.body };
 };
 
