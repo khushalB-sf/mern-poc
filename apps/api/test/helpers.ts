@@ -53,7 +53,7 @@ export async function resetDb(db: Db) {
   const rows = await db.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
   const name = rows[0]?.name;
   if (!name?.endsWith('_test')) throw new Error(`refusing to truncate non-test database "${name}"`);
-  await db.$executeRaw`TRUNCATE audit_event, notification, question_tag, department_tag, question, tag, tag_category, department_grant, department, refresh_token, app_user CASCADE`;
+  await db.$executeRaw`TRUNCATE audit_event, notification, question_tag, department_tag, question, tag, tag_category, department_grant, department, refresh_token, idempotency_key, app_user CASCADE`;
 }
 
 // Cheap Argon2 parameters: fixtures need valid hashes, not strong ones.
