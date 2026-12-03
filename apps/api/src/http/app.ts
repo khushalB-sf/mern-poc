@@ -16,7 +16,7 @@ import { tagRoutes } from '../modules/tags/routes.js';
 import { docsRoutes } from '../docs/routes.js';
 import { originCheck } from './csrf.js';
 import { createMetrics, recordBase } from './metrics.js';
-import { perUserLimit, restartLimiterNumbering } from './rateLimit.js';
+import { perIpLimit, perUserLimit, restartLimiterNumbering } from './rateLimit.js';
 import { accessLogLevel } from './logging.js';
 import { rejectNul } from './nul.js';
 import { traceContext } from './trace.js';
@@ -82,6 +82,20 @@ export function createApp({ config, logger, db }: AppDeps): Express {
 
   const api = express.Router();
   api.use(recordBase);
+  if (config.DOCS_ENABLED) api.use(docsRoutes());
+  api.use('/auth', recordBase, authRoutes(db, config));
+  api.use('/questions', recordBase, questionRoutes(db, config));
+  // One allowance per signed-in user for everything that is not the questions API (which has its own).
+  const otherLimit = perUserLimit(config.RATE_LIMIT_OTHER_PER_MIN);
+  api.use('/tags', recordBase, tagRoutes(db, config, otherLimit));
+  api.use('/departments', recordBase, departmentRoutes(db, config, otherLimit));
+  api.use('/notifications', recordBase, notificationRoutes(db, config, otherLimit));
+  api.use('/keys', recordBase, keyRoutes(db, config, otherLimit));
+  api.use('/admin', recordBase, adminRoutes(db, config, otherLimit));
+  // Probes come last in the file so the limiters above keep their numbers (a shared store names them by creation order).
+  // One allowance per client address, not per user: nobody is signed in. A platform probe is a few calls a minute, so the
+  // default (600) is far above that, and a flood is refused with a 429, which (unlike a 200 probe) is logged (F3).
+  api.use(['/health', '/metrics'], perIpLimit(config.RATE_LIMIT_PROBE_PER_MIN));
   // Liveness: the process answers. Readiness (and the original /health): it can also reach the database.
   api.get('/health/live', (_req, res) => {
     res.json({ status: 'ok' });
@@ -97,16 +111,6 @@ export function createApp({ config, logger, db }: AppDeps): Express {
   api.get('/health', ready);
   api.get('/health/ready', ready);
   api.get('/metrics', metrics.handler); // 404 unless METRICS_TOKEN is set
-  if (config.DOCS_ENABLED) api.use(docsRoutes());
-  api.use('/auth', recordBase, authRoutes(db, config));
-  api.use('/questions', recordBase, questionRoutes(db, config));
-  // One allowance per signed-in user for everything that is not the questions API (which has its own).
-  const otherLimit = perUserLimit(config.RATE_LIMIT_OTHER_PER_MIN);
-  api.use('/tags', recordBase, tagRoutes(db, config, otherLimit));
-  api.use('/departments', recordBase, departmentRoutes(db, config, otherLimit));
-  api.use('/notifications', recordBase, notificationRoutes(db, config, otherLimit));
-  api.use('/keys', recordBase, keyRoutes(db, config, otherLimit));
-  api.use('/admin', recordBase, adminRoutes(db, config, otherLimit));
   app.use('/api', api);
 
   app.use(notFoundHandler);

@@ -27,16 +27,24 @@ describe('parseTraceparent: exactly the spec, nothing guessed', () => {
     expect(parseTraceparent(`00-${TRACE}-${SPAN}-00`)).toEqual({ traceId: TRACE, spanId: SPAN }); // "not sampled" is still a valid id
   });
 
+  it('a later version is read like the spec says (and like the OpenTelemetry propagator): extra fields are dropped', () => {
+    expect(parseTraceparent(`01-${TRACE}-${SPAN}-01`)).toEqual({ traceId: TRACE, spanId: SPAN });
+    expect(parseTraceparent(`01-${TRACE}-${SPAN}-01-extra-fields`)).toEqual({
+      traceId: TRACE,
+      spanId: SPAN,
+    });
+  });
+
   it.each([
     ['upper-case hex', `00-${TRACE.toUpperCase()}-${SPAN}-01`],
-    ['an unknown version', `01-${TRACE}-${SPAN}-01`],
     ['version ff (forbidden)', `ff-${TRACE}-${SPAN}-01`],
     ['a short trace id', `00-${TRACE.slice(1)}-${SPAN}-01`],
     ['a long trace id', `00-${TRACE}0-${SPAN}-01`],
     ['a short span id', `00-${TRACE}-${SPAN.slice(1)}-01`],
     ['an all-zero trace id', `00-${'0'.repeat(32)}-${SPAN}-01`],
     ['an all-zero span id', `00-${TRACE}-${'0'.repeat(16)}-01`],
-    ['a field added after the flags', `${VALID}-extra`],
+    ['a field added after the flags of version 00', `${VALID}-extra`],
+    ['a later version with text that does not start with a dash', `01-${TRACE}-${SPAN}-01extra`],
     ['a trailing newline', `${VALID}\n`],
     ['a trailing space', `${VALID} `],
     ['an escape sequence', `00-${TRACE}-${SPAN}-0\x1b[31m`],
@@ -61,7 +69,7 @@ describe('parseTraceparent: exactly the spec, nothing guessed', () => {
         if (r) {
           expect(r.traceId).toMatch(/^[0-9a-f]{32}$/);
           expect(r.spanId).toMatch(/^[0-9a-f]{16}$/);
-          expect(s.length).toBe(55);
+          expect(s.length).toBeGreaterThanOrEqual(55);
         }
       }),
       { numRuns: 500 },

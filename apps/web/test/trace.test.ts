@@ -24,13 +24,12 @@ describe('trace ids (T-39)', () => {
     expect(a).not.toBe(b); // same trace, a new span each time
   });
 
-  it('an all-zero draw is invalid in the spec, so it is drawn again', () => {
-    const draws = [new Uint8Array(16), Uint8Array.from({ length: 16 }, () => 7)];
+  it('an all-zero draw is invalid in the spec, so the last bit is set (no second draw, no loop)', () => {
     vi.spyOn(crypto, 'getRandomValues').mockImplementation(((buf: Uint8Array) => {
-      buf.set(draws.shift() ?? Uint8Array.from({ length: buf.length }, () => 9));
+      buf.fill(0);
       return buf;
     }) as never);
-    expect(newTraceId()).toBe('07'.repeat(16));
+    expect(newTraceId()).toBe(`${'00'.repeat(15)}01`);
   });
 
   it('every API call sends a traceparent, and two calls are two traces', async () => {

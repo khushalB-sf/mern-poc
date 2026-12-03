@@ -10,17 +10,26 @@ import type { RequestHandler } from 'express';
  * the letter of the spec, it can only be 32 hex characters when it reaches a log line, and a header that fails the check is simply
  * replaced by a fresh id. It never causes a rejection, and the raw header is never logged or echoed.
  *
- * Only version `00` is accepted: the spec lets later versions add fields, and a parser that guesses at them is how a header
- * becomes a way to smuggle text into a log.
+ * The rule is the spec's, and it is the same one the OpenTelemetry propagator applies when telemetry is on (QA finding F1: two
+ * different rules made the same header give a different id depending on a flag). Version `00` is exactly four fields. A later
+ * version (01..fe, never ff) may add fields after the flags, each introduced by `-`, and the first four are read the same way.
+ * Whatever the header carries after them is dropped: only the 32 hex characters ever reach a log line.
  */
-const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
+const TRACEPARENT = /^((?!ff)[0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}(-.*)?$/;
 const ALL_ZERO = /^0+$/; // invalid by the spec for both ids
 
 export function parseTraceparent(header: unknown): { traceId: string; spanId: string } | null {
   if (typeof header !== 'string') return null;
   const m = TRACEPARENT.exec(header);
   if (!m) return null;
-  const [, traceId, spanId] = m as unknown as [string, string, string];
+  const [, version, traceId, spanId, tail] = m as unknown as [
+    string,
+    string,
+    string,
+    string,
+    string?,
+  ];
+  if (version === '00' && tail) return null; // version 00 has no room for extra fields
   return ALL_ZERO.test(traceId) || ALL_ZERO.test(spanId) ? null : { traceId, spanId };
 }
 

@@ -40,6 +40,9 @@ const schema = z.object({
   RATE_LIMIT_OTHER_PER_MIN: z.coerce.number().int().min(1).default(120),
   // Per client IP, for /auth/refresh and /auth/logout (no user is known yet when they are called).
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).default(30),
+  // Per client IP, for /health* and /metrics (nobody is signed in). A platform probe is a few calls a minute, so this is far above
+  // real use; it only exists so an anonymous flood is refused, and a 429 is logged where a successful probe is not.
+  RATE_LIMIT_PROBE_PER_MIN: z.coerce.number().int().min(1).default(600),
   // Serves Swagger UI at /api/docs and the spec at /api/openapi.json (public: it describes the contract only).
   // Default: on except in production, so a deployment does not publish its API contract by accident.
   DOCS_ENABLED: bool.optional(),
