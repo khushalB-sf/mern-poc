@@ -33,8 +33,10 @@ export interface QuestionInput {
   confirmNotDuplicate?: boolean;
 }
 
-export const createQuestion = (body: QuestionInput) =>
-  apiFetch<{ question: Question }>('/questions', { method: 'POST', body }).then((r) => r.question);
+export const createQuestion = (body: QuestionInput, idempotencyKey?: string) =>
+  apiFetch<{ question: Question }>('/questions', { method: 'POST', body, idempotencyKey }).then(
+    (r) => r.question,
+  );
 
 export const deleteQuestion = (id: string) =>
   apiFetch<void>(`/questions/${id}`, { method: 'DELETE' });
@@ -42,10 +44,13 @@ export const deleteQuestion = (id: string) =>
 export const reviewQuestion = (
   id: string,
   body: { decision: 'APPROVED' | 'REJECTED'; note: string },
+  idempotencyKey?: string,
 ) =>
-  apiFetch<{ question: Question }>(`/questions/${id}/review`, { method: 'POST', body }).then(
-    (r) => r.question,
-  );
+  apiFetch<{ question: Question }>(`/questions/${id}/review`, {
+    method: 'POST',
+    body,
+    idempotencyKey,
+  }).then((r) => r.question);
 
 export const updateQuestion = (
   id: string,

@@ -20,7 +20,7 @@ export class ApiError extends Error {
     /** The correlation id of the request that failed: what to quote when reporting it (T-39). */
     readonly traceId?: string,
     /** What the retry policy needs (src/app/queryClient.ts): the HTTP method, and the server's Retry-After in ms when it sent one. */
-    readonly meta: { method?: string; retryAfterMs?: number } = {},
+    readonly meta: { method?: string; retryAfterMs?: number; keyed?: boolean } = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -71,6 +71,11 @@ interface RequestOptions {
   retried?: boolean;
   /** Internal: a retry keeps the trace id, so the failed call, the refresh and the retry read as one story. */
   traceId?: string;
+  /**
+   * Makes a POST safe to repeat (T-42): the server does the work once per key and answers a repeat with the first answer. The error
+   * thrown then says `keyed`, which is what lets the retry policy repeat this write and no other.
+   */
+  idempotencyKey?: string;
 }
 
 /**
@@ -91,7 +96,7 @@ function either(a: AbortSignal, b: AbortSignal): AbortSignal {
 }
 
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, signal, retried = false } = opts;
+  const { method = 'GET', body, signal, retried = false, idempotencyKey } = opts;
   const traceId = opts.traceId ?? newTraceId();
   // The caller's cancel (navigation, a newer query) and our deadline are two different reasons to stop. They are combined so either
   // one aborts, but only OUR deadline becomes an error the person sees: a cancel stays the AbortError React Query expects.
@@ -104,10 +109,12 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
     signal: signal ? either(signal, deadline) : deadline,
     headers: {
       traceparent: traceparent(traceId),
+      ...(idempotencyKey === undefined ? {} : { 'Idempotency-Key': idempotencyKey }),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? null : JSON.stringify(body),
   };
+  const keyed = idempotencyKey === undefined ? {} : { keyed: true };
   let res: Response;
   try {
     res = await fetch(`/api${path}`, init);
@@ -120,7 +127,7 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
         `The server took too long to answer (reference ${traceId})`,
         {},
         traceId,
-        { method },
+        { method, ...keyed },
       );
     }
     // fetch rejects with a TypeError when no answer could be had at all (offline, refused, reset). Said in words, and tagged so
@@ -132,7 +139,7 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
         `Could not reach the server (reference ${traceId})`,
         {},
         traceId,
-        { method },
+        { method, ...keyed },
       );
     }
     throw err;
@@ -164,6 +171,7 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
     traceId,
     {
       method,
+      ...keyed,
       ...(retryAfterMs(res.headers.get('Retry-After')) !== undefined && {
         retryAfterMs: retryAfterMs(res.headers.get('Retry-After'))!,
       }),
