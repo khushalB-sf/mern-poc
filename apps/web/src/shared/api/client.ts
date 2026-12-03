@@ -4,6 +4,13 @@
  */
 import { newTraceId, traceparent } from './trace';
 
+/**
+ * How long the browser waits for ONE call before giving up. It is the outermost wait: nginx gives up on the API at 30 s and the API's
+ * statement timeout is 15 s, so a slow server answers (503) before this fires (docs/201/T-41-resilience.md, Decision 1;
+ * apps/api/test/budget.test.ts holds the order). Without it a hung request was a spinner for ever.
+ */
+export const REQUEST_TIMEOUT_MS = 35_000;
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -32,6 +39,8 @@ function refreshSession(traceId: string): Promise<boolean> {
         method: 'POST',
         credentials: 'same-origin',
         headers: { traceparent: traceparent(traceId) },
+        // Every caller that got a 401 waits on this one call (single-flight), so a hung refresh would hang them all.
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       return res.ok;
     };
@@ -59,17 +68,34 @@ interface RequestOptions {
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, signal, retried = false } = opts;
   const traceId = opts.traceId ?? newTraceId();
-  const res = await fetch(`/api${path}`, {
-    method,
-    credentials: 'same-origin',
-    signal: signal ?? null,
-    headers: {
-      traceparent: traceparent(traceId),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-    },
-    body: body === undefined ? null : JSON.stringify(body),
-  });
-
+  // The caller's cancel (navigation, a newer query) and our deadline are two different reasons to stop. They are combined so either
+  // one aborts, but only OUR deadline becomes an error the person sees: a cancel stays the AbortError React Query expects.
+  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: 'same-origin',
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      headers: {
+        traceparent: traceparent(traceId),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+  } catch (err) {
+    // Ours only if the thing that aborted fetch IS our deadline's own reason (whichever signal fires first wins; no race).
+    if (err === deadline.reason) {
+      throw new ApiError(
+        0,
+        'TIMEOUT',
+        `The server took too long to answer (reference ${traceId})`,
+        {},
+        traceId,
+      );
+    }
+    throw err;
+  }
   const isAuthCall = path.startsWith('/auth/');
   if (res.status === 401 && !retried && !isAuthCall && (await refreshSession(traceId))) {
     return apiFetch<T>(path, { ...opts, retried: true, traceId });

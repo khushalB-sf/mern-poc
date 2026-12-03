@@ -48,6 +48,9 @@ const schema = z.object({
   DOCS_ENABLED: bool.optional(),
   // A query running longer than this is cancelled, so one pathological search cannot hold a connection (0 = off).
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(15_000),
+  // How long a request waits to get a database connection (connecting, or queuing behind a full pool) before it fails with a 503
+  // instead of waiting for ever. It must stay below DB_STATEMENT_TIMEOUT_MS (docs/201/T-41-resilience.md has the whole budget).
+  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
   // Bearer token for GET /api/metrics (Prometheus). Unset = the endpoint does not exist.
   METRICS_TOKEN: z.string().min(16, 'must be at least 16 characters').optional(),
   // Tracing and telemetry (T-39). Off by default: with `off` the OpenTelemetry packages are never even loaded and nothing
