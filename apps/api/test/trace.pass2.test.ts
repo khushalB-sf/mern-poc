@@ -422,7 +422,7 @@ describe('F3 (fixed): the probe limiter, tried from the side', () => {
   );
 });
 
-describe('F3 numbering: the limiter is created last, so the others keep their rl:N prefixes in a shared store', () => {
+describe('F3 numbering: the probe limiter is created last, so the others keep their rl:N prefixes in a shared store', () => {
   const recording = () => {
     const prefixes: string[] = [];
     const hits = new Map<string, number>();
@@ -441,19 +441,16 @@ describe('F3 numbering: the limiter is created last, so the others keep their rl
     return { prefixes, hits, factory };
   };
 
-  it('prefixes are rl:0..rl:n-1 with no gap, and a probe hit lands on the highest one', async () => {
+  // T-41: the probe limiter counts in memory (a probe must not wait on Redis). It still takes the LAST number, unused, so adding or
+  // removing it never renumbers the others (a rolling deploy would split their counters).
+  it('prefixes are rl:0..rl:n-1 with no gap, and a probe hit never reaches the shared store', async () => {
     const rec = recording();
     useRateLimitStore(rec.factory);
     try {
       const { app } = makeApp(db);
       expect(rec.prefixes).toEqual(rec.prefixes.map((_, i) => `rl:${i}:`));
       await request(app).get('/api/health/live');
-      expect([...rec.hits.keys()]).toEqual([`rl:${rec.prefixes.length - 1}:`]);
-      if (EV)
-        writeFileSync(
-          `${EV}/F3-numbering.txt`,
-          `limiters created by createApp (in order): ${rec.prefixes.join(' ')}\nprefix hit by GET /api/health/live: ${[...rec.hits.keys()].join(' ')}\n`,
-        );
+      expect([...rec.hits.keys()]).toEqual([]);
     } finally {
       useRateLimitStore(undefined);
     }
@@ -467,7 +464,7 @@ describe('F3 numbering: the limiter is created last, so the others keep their rl
       await request(app).get('/api/tags').set('Cookie', cookieFor(world.users.authorAcme.id));
       const k = [...rec.hits.keys()];
       expect(k).toHaveLength(1);
-      expect(Number(/rl:(\d+):/.exec(k[0]!)![1])).toBeLessThan(rec.prefixes.length - 1);
+      expect(Number(/rl:(\d+):/.exec(k[0]!)![1])).toBeLessThan(rec.prefixes.length);
     } finally {
       useRateLimitStore(undefined);
     }
@@ -475,35 +472,32 @@ describe('F3 numbering: the limiter is created last, so the others keep their rl
 });
 
 describe('F3 liveness and the shared store', () => {
-  it.fails(
-    'with a store that never answers, /api/health/live waits on it (liveness depends on the rate-limit store)',
-    async () => {
-      // A real ioredis client (the production factory, commandTimeout 1000 ms) against a TCP server that accepts and never replies:
-      // the way a hung Redis looks to the API.
-      const sink = net.createServer((s) => s.on('data', () => {}));
-      await new Promise<void>((r) => sink.listen(0, '127.0.0.1', r));
-      const port = (sink.address() as AddressInfo).port;
-      const { client, factory } = redisStoreFactory(`redis://127.0.0.1:${port}`);
-      useRateLimitStore(factory);
-      try {
-        const { app } = makeApp(db);
-        const t0 = performance.now();
-        const res = await request(app).get('/api/health/live');
-        const ms = Math.round(performance.now() - t0);
-        if (EV)
-          writeFileSync(
-            `${EV}/F4-live-with-hung-store.txt`,
-            `GET /api/health/live against an app whose rate-limit store (real ioredis, commandTimeout 1000 ms) points at a TCP server that never replies\nstatus ${res.status} after ${ms} ms\n`,
-          );
-        expect(res.status).toBe(200); // it does fail open...
-        // ...but only after the store gives up. The secure behaviour: liveness answers at once, whatever the store does.
-        expect(ms).toBeLessThan(300);
-      } finally {
-        useRateLimitStore(undefined);
-        client.disconnect();
-        sink.close();
-      }
-    },
-    20_000,
-  );
+  // Was `it.fails` (a defect the QA pass reported: liveness waited on Redis). Fixed in T-41: the probe limiter counts in memory.
+  it('with a store that never answers, /api/health/live still answers at once (liveness does not depend on the rate-limit store)', async () => {
+    // A real ioredis client (the production factory, commandTimeout 1000 ms) against a TCP server that accepts and never replies:
+    // the way a hung Redis looks to the API.
+    const sink = net.createServer((s) => s.on('data', () => {}));
+    await new Promise<void>((r) => sink.listen(0, '127.0.0.1', r));
+    const port = (sink.address() as AddressInfo).port;
+    const { client, factory } = redisStoreFactory(`redis://127.0.0.1:${port}`);
+    useRateLimitStore(factory);
+    try {
+      const { app } = makeApp(db);
+      const t0 = performance.now();
+      const res = await request(app).get('/api/health/live');
+      const ms = Math.round(performance.now() - t0);
+      if (EV)
+        writeFileSync(
+          `${EV}/F4-live-with-hung-store.txt`,
+          `GET /api/health/live against an app whose rate-limit store (real ioredis, commandTimeout 1000 ms) points at a TCP server that never replies\nstatus ${res.status} after ${ms} ms\n`,
+        );
+      expect(res.status).toBe(200); // it does fail open...
+      // ...but only after the store gives up. The secure behaviour: liveness answers at once, whatever the store does.
+      expect(ms).toBeLessThan(300);
+    } finally {
+      useRateLimitStore(undefined);
+      client.disconnect();
+      sink.close();
+    }
+  }, 20_000);
 });

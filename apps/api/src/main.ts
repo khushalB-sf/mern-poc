@@ -15,7 +15,20 @@ export function run(config: Config, logger: Logger, telemetry: Telemetry) {
     connectTimeoutMs: config.DB_CONNECT_TIMEOUT_MS,
   });
 
-  const redis = config.REDIS_URL ? redisStoreFactory(config.REDIS_URL) : undefined;
+  const redis = config.REDIS_URL
+    ? redisStoreFactory(config.REDIS_URL, {
+        // The line an alert would read (T-40): the shared rate-limit counters are down and each instance counts alone.
+        onChange: (state, info) => {
+          const fields = { breaker: state, failures: info.failures };
+          if (state === 'open')
+            logger.error(
+              fields,
+              'rate-limit store: Redis is failing, counting in memory per instance',
+            );
+          else logger.info(fields, `rate-limit store: ${state}`);
+        },
+      })
+    : undefined;
   if (redis) useRateLimitStore(redis.factory); // before createApp: the limiters pick the store up when created
   const app = createApp({ config, logger, db });
   const maintenance = startMaintenance(db, logger);

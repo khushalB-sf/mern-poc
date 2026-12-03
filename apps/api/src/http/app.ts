@@ -95,7 +95,11 @@ export function createApp({ config, logger, db }: AppDeps): Express {
   // Probes come last in the file so the limiters above keep their numbers (a shared store names them by creation order).
   // One allowance per client address, not per user: nobody is signed in. A platform probe is a few calls a minute, so the
   // default (600) is far above that, and a flood is refused with a 429, which (unlike a 200 probe) is logged (F3).
-  api.use(['/health', '/metrics'], perIpLimit(config.RATE_LIMIT_PROBE_PER_MIN));
+  // In memory, never Redis: a probe that waits on a helper is a probe that lies about the service (T-41).
+  api.use(
+    ['/health', '/metrics'],
+    perIpLimit(config.RATE_LIMIT_PROBE_PER_MIN, undefined, { shared: false }),
+  );
   // Liveness: the process answers. Readiness (and the original /health): it can also reach the database.
   api.get('/health/live', (_req, res) => {
     res.json({ status: 'ok' });

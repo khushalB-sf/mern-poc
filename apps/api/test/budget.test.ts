@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/env.js';
+import { REDIS_COMMAND_TIMEOUT_MS, REDIS_CONNECT_TIMEOUT_MS } from '../src/http/redisStore.js';
 import { SERVER_LIMITS } from '../src/limits.js';
 import { testEnv } from './helpers.js';
 
@@ -48,13 +49,24 @@ describe('the timeout budget nests: inner shorter than outer', () => {
     expect(nginxSend).toBeLessThanOrEqual(nginxRead);
   });
 
+  it('a helper (Redis) gives up long before the thing it helps (the database)', () => {
+    expect(REDIS_COMMAND_TIMEOUT_MS).toBeLessThan(connect);
+    expect(REDIS_CONNECT_TIMEOUT_MS).toBeLessThanOrEqual(connect);
+  });
+
   it('Node waits for the headers less long than for the whole request', () => {
     expect(SERVER_LIMITS.headersTimeoutMs).toBeLessThan(SERVER_LIMITS.requestTimeoutMs);
   });
 
   it('the numbers in the record are the numbers in the code', () => {
-    expect([connect, statement, nginxConnect, nginxRead, browser]).toEqual([
-      2000, 15_000, 5000, 30_000, 35_000,
-    ]);
+    expect([
+      REDIS_COMMAND_TIMEOUT_MS,
+      REDIS_CONNECT_TIMEOUT_MS,
+      connect,
+      statement,
+      nginxConnect,
+      nginxRead,
+      browser,
+    ]).toEqual([250, 1000, 2000, 15_000, 5000, 30_000, 35_000]);
   });
 });
