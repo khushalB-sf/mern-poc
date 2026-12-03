@@ -72,7 +72,7 @@ interface RequestOptions {
   /** Internal: a retry keeps the trace id, so the failed call, the refresh and the retry read as one story. */
   traceId?: string;
   /**
-   * Makes a POST safe to repeat (T-42): the server does the work once per key and answers a repeat with the first answer. The error
+   * Makes a POST safe to repeat (T-42): the server does the work once per key and answers a repeat without doing it again. The error
    * thrown then says `keyed`, which is what lets the retry policy repeat this write and no other.
    */
   idempotencyKey?: string;

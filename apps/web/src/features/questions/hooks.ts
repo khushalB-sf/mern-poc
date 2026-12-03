@@ -104,7 +104,7 @@ const KEYED_RETRY = {
 
 export function useCreateQuestion() {
   const qc = useQueryClient();
-  const idem = useIdempotencyKey();
+  const idem = useIdempotencyKey('create');
   return useMutation({
     mutationFn: (input: QuestionInput) => createQuestion(input, idem.keyFor(input)),
     ...KEYED_RETRY,
@@ -130,7 +130,8 @@ export function useDeleteQuestion(id: string) {
 
 export function useReviewQuestion(id: string) {
   const qc = useQueryClient();
-  const idem = useIdempotencyKey();
+  // The scope includes the question id: a decision on one question can never reuse the key of another (QA F3).
+  const idem = useIdempotencyKey(`review:${id}`);
   return useMutation({
     mutationFn: (input: { decision: 'APPROVED' | 'REJECTED'; note: string }) =>
       reviewQuestion(id, input, idem.keyFor(input)),

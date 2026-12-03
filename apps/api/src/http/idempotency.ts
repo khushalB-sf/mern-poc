@@ -13,6 +13,11 @@ const TTL_MS = 24 * 3600 * 1000;
 // A UUID fits; the limits only keep the table's key column sane.
 const KEY_FORMAT = /^[A-Za-z0-9_-]{8,128}$/;
 
+/** What a finished action leaves on its key: the id of what it made or decided, not a copy of the answer (QA F1: a copy is stale and bypasses access checks). */
+export interface Done {
+  id: string;
+}
+
 export interface Idem {
   userId: string;
   key: string;
@@ -37,14 +42,15 @@ export function idemFrom(req: Request, scope: string): Idem | undefined {
 }
 
 /**
- * Claims the key for this transaction. Returns the stored answer if the action was already done (replay), or null when the claim is
- * ours and the caller must do the work and call `storeResult`. Run it first in the transaction.
+ * Claims the key for this transaction. Returns what the action left behind if it was already done (a replay: the caller re-reads it
+ * and answers as a GET would), or null when the claim is ours and the caller must do the work and call `storeResult`. Run it first
+ * in the transaction.
  *
  * A concurrent claim of the same key blocks here until the other transaction commits (then this one replays) or rolls back (then
  * this one claims). That needs Postgres's default READ COMMITTED: the SELECT after the conflict must see the other commit.
  * A row past its expiry is taken over as if absent, so correctness never depends on the purge.
  */
-export async function claimKey(tx: Prisma.TransactionClient, idem: Idem): Promise<unknown | null> {
+export async function claimKey(tx: Prisma.TransactionClient, idem: Idem): Promise<Done | null> {
   const expiresAt = new Date(Date.now() + TTL_MS);
   const claimed = await tx.$queryRaw<unknown[]>`
     INSERT INTO idempotency_key (user_id, key, request_hash, expires_at)
@@ -55,7 +61,7 @@ export async function claimKey(tx: Prisma.TransactionClient, idem: Idem): Promis
     RETURNING 1`;
   if (claimed.length > 0) return null;
 
-  const [row] = await tx.$queryRaw<{ request_hash: string; response: unknown }[]>`
+  const [row] = await tx.$queryRaw<{ request_hash: string; response: Done | null }[]>`
     SELECT request_hash, response FROM idempotency_key WHERE user_id = ${idem.userId}::uuid AND key = ${idem.key}`;
   if (!row || row.response === null)
     throw new Error('idempotency key claimed but has no stored response');
@@ -69,10 +75,10 @@ export async function claimKey(tx: Prisma.TransactionClient, idem: Idem): Promis
   return row.response;
 }
 
-/** Records the answer on the claim made by `claimKey`. Same transaction as the work: both commit, or neither does. */
-export async function storeResult(tx: Prisma.TransactionClient, idem: Idem, response: unknown) {
+/** Records the outcome on the claim made by `claimKey`. Same transaction as the work: both commit, or neither does. */
+export async function storeResult(tx: Prisma.TransactionClient, idem: Idem, done: Done) {
   await tx.$executeRaw`
-    UPDATE idempotency_key SET response = ${JSON.stringify(response)}::jsonb
+    UPDATE idempotency_key SET response = ${JSON.stringify(done)}::jsonb
     WHERE user_id = ${idem.userId}::uuid AND key = ${idem.key}`;
 }
 

@@ -56,7 +56,7 @@ describe('with a key: a retry of a create that succeeded is answered, not refuse
     const retry = await post(world.users.authorA, { text: TEXT }, KEY);
     expect(retry.status).toBe(201);
     expect(retry.headers['idempotent-replayed']).toBe('true');
-    expect(retry.body).toEqual(first.body); // byte for byte what the first caller got
+    expect(retry.body).toEqual(first.body); // nothing changed in between, so the re-read answer is the same
 
     expect(await db.question.count({ where: { text: TEXT } })).toBe(1);
     expect(await db.auditEvent.count({ where: { type: 'QUESTION_CREATED' } })).toBe(1);

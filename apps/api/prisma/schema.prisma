@@ -246,8 +246,9 @@ model ApiKey {
 }
 
 /// A write that has already been done (T-42). The client invents a key per intended action and sends it on every attempt; the key is
-/// claimed in the same transaction as the work, so a retry gets the stored answer back instead of doing the work again. `response` is
-/// null only inside the transaction that holds the claim, and a row older than `expiresAt` counts as absent (the purge is housekeeping).
+/// claimed in the same transaction as the work, so a retry is answered instead of doing the work again. `response` holds only `{ id }`
+/// of what was made or decided: the replay re-reads it, so it answers with what the caller may see now, not with an old copy (QA F1).
+/// It is null only inside the transaction that holds the claim, and a row older than `expiresAt` counts as absent (the purge is housekeeping).
 model IdempotencyKey {
   userId      String   @map("user_id") @db.Uuid
   key         String

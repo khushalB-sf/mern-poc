@@ -10,7 +10,10 @@ import { createQueryClient, isTransient } from '../src/app/queryClient';
 import { ApiError, apiFetch } from '../src/shared/api/client';
 import { useCreateQuestion, useReviewQuestion } from '../src/features/questions/hooks';
 
-beforeEach(() => vi.spyOn(Math, 'random').mockReturnValue(0)); // the retry wait is random in [0, ceiling]: pin it so the test is quick
+beforeEach(() => {
+  sessionStorage.clear(); // the key lives in sessionStorage, which the tests of one file share
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+}); // the retry wait is random in [0, ceiling]: pin it so the test is quick
 afterEach(() => vi.restoreAllMocks());
 
 const ok = () => new Response(JSON.stringify({ question: { id: 'q1' } }), { status: 201 });
@@ -52,14 +55,37 @@ describe('the key', () => {
     expect(second).not.toBe(first);
   });
 
-  it('two form opens are two hooks, so two keys', async () => {
+  it('the same form reopened in the same tab keeps its key (a retry after a lost reply must find it)', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => fail(409));
-    const one = setup(useCreateQuestion);
-    const two = setup(useCreateQuestion);
-    await act(() => one.result.current.mutateAsync(body).catch(() => undefined));
-    await act(() => two.result.current.mutateAsync(body).catch(() => undefined));
+    const first = setup(useCreateQuestion);
+    await act(() => first.result.current.mutateAsync(body).catch(() => undefined));
+    first.unmount(); // the person leaves the form...
+    const again = setup(useCreateQuestion); // ...and comes back
+    await act(() => again.result.current.mutateAsync(body).catch(() => undefined));
     const [a, b] = keysSent(spy);
-    expect(a).not.toBe(b);
+    expect(b).toBe(a);
+  });
+
+  it('a second tab is a second action: its own sessionStorage, so its own key', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => fail(409));
+    const tabA = setup(useCreateQuestion);
+    await act(() => tabA.result.current.mutateAsync(body).catch(() => undefined));
+    sessionStorage.clear(); // what a different tab starts with
+    const tabB = setup(useCreateQuestion);
+    await act(() => tabB.result.current.mutateAsync(body).catch(() => undefined));
+    const [a, b] = keysSent(spy);
+    expect(b).not.toBe(a);
+  });
+
+  it('what is stored is a fingerprint of the request, never the draft text', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => fail(409));
+    const { result } = setup(useCreateQuestion);
+    await act(() =>
+      result.current.mutateAsync({ ...body, text: 'SECRET-DRAFT-TEXT' }).catch(() => undefined),
+    );
+    const stored = JSON.stringify({ ...sessionStorage });
+    expect(stored).toContain('qb-idem:create');
+    expect(stored).not.toContain('SECRET-DRAFT-TEXT');
   });
 });
 

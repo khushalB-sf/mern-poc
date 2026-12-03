@@ -276,7 +276,7 @@ export const EDGES: Edge[] = [
     parent: { table: 'app_user', field: 'active', side: 'r' },
     child: { table: 'api_key', field: 'user_id', side: 'l' },
   },
-  // idempotency keys: a retried write is answered with the first answer
+  // idempotency keys: a retried write is answered, not repeated
   {
     parent: { table: 'app_user', field: 'email (unique)', side: 'r' },
     child: { table: 'idempotency_key', field: 'user_id', side: 'l' },
@@ -620,8 +620,8 @@ export const RELATIONSHIPS: { id: string; text: ReactNode }[] = [
     text: (
       <>
         <Code>idempotency_key</Code> → <Code>app_user</Code>: a write the person already made. The
-        browser sends one key per action; a retry with the same key gets the first answer back
-        instead of doing the work twice. Keys belong to their user and expire after a day.
+        browser sends one key per action; a retry with the same key is answered without doing the
+        work twice. Keys belong to their user and expire after a day.
       </>
     ),
   },

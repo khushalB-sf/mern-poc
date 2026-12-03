@@ -81,7 +81,13 @@ export async function createQuestion(
       { replay: QuestionView } | { duplicate: SimilarQuestion[] } | { question: QuestionView }
     > => {
       const stored = idem && (await claimKey(tx, idem));
-      if (stored) return { replay: stored as QuestionView };
+      if (stored) {
+        // A replay answers with the question as the caller may see it NOW, exactly like a GET: if it has since been deleted or
+        // hidden from them that is a 404, not a copy kept from earlier (QA F1). Only the id was stored.
+        const replay = await getVisibleQuestion(tx, actor, stored.id);
+        if (!replay) throw notFound('Question not found');
+        return { replay };
+      }
       await lockQuestionText(tx, input.text);
       const matches = await findSimilarQuestions(tx, actor, input.text, DUPLICATE_THRESHOLD);
       if (matches.length > 0 && !input.confirmNotDuplicate) {
@@ -114,7 +120,7 @@ export async function createQuestion(
         payload: { text: input.text, clientId: input.departmentId ?? null, tags: input.tags },
       });
       const question = (await getVisibleQuestion(tx, actor, created))!;
-      if (idem) await storeResult(tx, idem, question);
+      if (idem) await storeResult(tx, idem, { id: created });
       return { question };
     },
   );
@@ -250,7 +256,14 @@ export async function reviewQuestion(
   return db.$transaction(async (tx) => {
     // A retry of a review that went through is answered with that review's result, not with "already reviewed" (T-42).
     const stored = idem && (await claimKey(tx, idem));
-    if (stored) return { question: stored as QuestionView, replayed: true };
+    if (stored) {
+      // Not a free read of an old answer: the caller must still see this question and still be allowed to review it (QA F1).
+      // `PENDING` because the decision is already made; what is asked is whether this person may make one at all.
+      const seen = await getVisibleQuestion(tx, actor, id);
+      if (!seen) throw notFound('Question not found');
+      enforce(canReview(actor, { authorId: seen.author.id, status: 'PENDING' }));
+      return { question: seen, replayed: true };
+    }
     await lockQuestion(tx, id); // two reviewers deciding at once: the second sees the first's result
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
@@ -280,7 +293,7 @@ export async function reviewQuestion(
       payload: { note },
     });
     const question = (await getVisibleQuestion(tx, actor, id))!;
-    if (idem) await storeResult(tx, idem, question);
+    if (idem) await storeResult(tx, idem, { id });
     return { question, replayed: false };
   });
 }
