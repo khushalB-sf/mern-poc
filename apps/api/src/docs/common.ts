@@ -39,6 +39,20 @@ export const R = {
   429: errorResponse('Rate limited', 'RATE_LIMITED', 'Too many requests, slow down'),
 };
 
+export const idempotencyKeyParam = {
+  name: 'Idempotency-Key',
+  in: 'header',
+  required: false,
+  description:
+    'One random token (8 to 128 characters: letters, digits, `_`, `-`) per intended action, sent unchanged on every attempt of it. A retry of a request that already succeeded does not do the work again: it is answered with the question as you may see it now (header `Idempotent-Replayed: true`), and is refused like any request if you may no longer see it (404) or, for a review, review it. The same key with a different request is a **422**; a malformed key is a **400**. A refused request (4xx) does not use the key up. Keys are per user and expire after 24 hours.',
+  schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,128}$' },
+};
+export const keyReused = errorResponse(
+  'The `Idempotency-Key` was already used for a different request',
+  'IDEMPOTENCY_KEY_REUSED',
+  'This Idempotency-Key was already used for a different request. Use a new key for a new action.',
+);
+
 export const idParam = {
   name: 'id',
   in: 'path',

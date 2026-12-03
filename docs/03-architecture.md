@@ -96,11 +96,11 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 | DELETE | `/keys/:id` | revoke a key (your own; an admin may revoke any); idempotent | session only; someone else's id is 404 | 204 | 401, 404 |
 | GET | `/questions/:id` | one question | visibility in SQL; invisible ≡ nonexistent | 200 | 400 (bad uuid), 401, **404** |
 | GET | `/questions/:id/history` | audit events for the question | visible first, then 404 otherwise | 200 `{items}` | 401, **404** |
-| POST | `/questions` | create | role AUTHOR/ADMIN; grant if `departmentId`; a department question may only use its department's technologies | 201 | 400, 401, 403 (role), 404 (unknown/ungranted client, identical), **409 duplicate** |
+| POST | `/questions` | create | role AUTHOR/ADMIN; grant if `departmentId`; a department question may only use its department's technologies | 201 (optional `Idempotency-Key`: a retry is answered, not repeated) | 400, 401, 403 (role), 404 (unknown/ungranted client, identical), **409 duplicate**, 422 (key reused) |
 | PATCH | `/questions/:id` | partial edit; send `expectedUpdatedAt` (the version you opened) to detect a concurrent edit | visible → else 404; then AUTHOR owns it or REVIEWER; else 403 | 200 | 400, 401, 403, 404, **409 `EDIT_CONFLICT`** (someone else saved first), 409 duplicate (override with `confirmNotDuplicate`) |
 
 | DELETE | `/questions/:id` | soft delete (history kept) | ADMIN (any); an AUTHOR may withdraw their own until it is approved; visibility first | 204 | 401, 403, 404 |
-| POST | `/questions/:id/review` | approve or reject with a note | REVIEWER (pending, not own) or ADMIN; visibility first | 200 `{question}` | 400, 403, 404, **409 NOT_PENDING** |
+| POST | `/questions/:id/review` | approve or reject with a note | REVIEWER (pending, not own) or ADMIN; visibility first | 200 `{question}` (optional `Idempotency-Key`) | 400, 403, 404, **409 NOT_PENDING**, 422 (key reused) |
 
 **Admin routes** (`/admin/*`; every one is ADMIN-only, enforced once for the whole router; 429 after 120/min per user, shared with `/tags` and `/departments`):
 

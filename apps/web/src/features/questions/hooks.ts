@@ -18,6 +18,8 @@ import {
   updateQuestion,
   type QuestionInput,
 } from './api';
+import { retryDelay, shouldRetry } from '../../app/queryClient';
+import { useIdempotencyKey } from '../../shared/hooks/useIdempotencyKey';
 import type { Filters } from './filters';
 
 export const useQuestionSearch = (filters: Filters) =>
@@ -94,11 +96,22 @@ export const useMyDepartments = () =>
     refetchOnWindowFocus: true,
   });
 
+// The two writes that send an Idempotency-Key opt in to retries themselves (T-42); the global default stays "never".
+const KEYED_RETRY = {
+  retry: shouldRetry,
+  retryDelay: (failureCount: number, error: unknown) => retryDelay(failureCount, error),
+} as const;
+
 export function useCreateQuestion() {
   const qc = useQueryClient();
+  const idem = useIdempotencyKey('create');
   return useMutation({
-    mutationFn: (input: QuestionInput) => createQuestion(input),
-    onSuccess: () => refreshQuestions(qc),
+    mutationFn: (input: QuestionInput) => createQuestion(input, idem.keyFor(input)),
+    ...KEYED_RETRY,
+    onSuccess: () => {
+      idem.reset();
+      return refreshQuestions(qc);
+    },
   });
 }
 
@@ -117,11 +130,17 @@ export function useDeleteQuestion(id: string) {
 
 export function useReviewQuestion(id: string) {
   const qc = useQueryClient();
+  // The scope includes the question id: a decision on one question can never reuse the key of another (QA F3).
+  const idem = useIdempotencyKey(`review:${id}`);
   return useMutation({
     mutationFn: (input: { decision: 'APPROVED' | 'REJECTED'; note: string }) =>
-      reviewQuestion(id, input),
+      reviewQuestion(id, input, idem.keyFor(input)),
+    ...KEYED_RETRY,
     // Detail, history and every list (the reviewer's queue changes) are now stale.
-    onSuccess: () => refreshQuestions(qc),
+    onSuccess: () => {
+      idem.reset(); // a later decision of the same kind (an admin overturns it, then approves again) is a new action
+      return refreshQuestions(qc);
+    },
   });
 }
 

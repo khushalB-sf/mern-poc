@@ -4,6 +4,7 @@ import type { Config } from '../../config/env.js';
 import type { Db } from '../../db/prisma.js';
 import { questionCursor } from '../../http/cursor.js';
 import { notFound } from '../../http/errors.js';
+import { idemFrom } from '../../http/idempotency.js';
 import { perUserLimit } from '../../http/rateLimit.js';
 import { validateBody, validateParams, validateQuery } from '../../http/validate.js';
 import { requireAuth } from '../auth/middleware.js';
@@ -125,7 +126,14 @@ export function questionRoutes(db: Db, config: Config) {
 
   // Role gate and validation both run before the service (SEC-01).
   router.post('/', requireGate('question.create'), validateBody(createSchema), async (req, res) => {
-    const question = await createQuestion(db, req.log, req.user!, req.body as CreateInput);
+    const { question, replayed } = await createQuestion(
+      db,
+      req.log,
+      req.user!,
+      req.body as CreateInput,
+      idemFrom(req, 'POST /questions'),
+    );
+    if (replayed) res.set('Idempotent-Replayed', 'true');
     res.status(201).json({ question });
   });
 
@@ -147,7 +155,15 @@ export function questionRoutes(db: Db, config: Config) {
     validateBody(reviewSchema),
     async (req, res) => {
       const { id } = res.locals.params as z.infer<typeof idParams>;
-      const question = await reviewQuestion(db, req.log, req.user!, id, req.body as ReviewInput);
+      const { question, replayed } = await reviewQuestion(
+        db,
+        req.log,
+        req.user!,
+        id,
+        req.body as ReviewInput,
+        idemFrom(req, `POST /questions/${id}/review`),
+      );
+      if (replayed) res.set('Idempotent-Replayed', 'true');
       res.json({ question });
     },
   );
