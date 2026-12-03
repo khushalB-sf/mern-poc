@@ -420,4 +420,45 @@ export const TASKS_201: Task201[] = [
     pr: { number: 9, url: `${REPO}/pull/9` },
     record: 'docs/201/T-41-resilience.md',
   },
+  {
+    ticket: 'UNT-T56803',
+    id: 'T-42',
+    title: 'Idempotency keys: a retry must be safe (201 2.5)',
+    modules: ['2.5'],
+    did: [
+      'Confirmed the problem first: without a key, a retry of a create that had succeeded was refused as a duplicate of itself, with a 409.',
+      'Added an optional Idempotency-Key to the create and review requests. The key is claimed in the same database transaction as the work, so a retry gets the first answer back and nothing is done twice.',
+      'The same key with a different request is a 422; a refused request gives the key back; keys belong to their user and expire after a day.',
+      'The browser keeps one key per request and retries only these two writes after a lost reply.',
+      'Proved it with 17 deliberate breakages, each turning a named test red, and a browser journey that loses the reply after the server saved.',
+    ],
+    decisions: [
+      {
+        choice: 'Claim the key inside the transaction that does the work.',
+        why: 'Check-then-write races, and a claim in its own transaction can say "done" for work that never happened. One transaction makes both impossible: the claim and the result commit together or not at all.',
+      },
+      {
+        choice: 'Store only successes.',
+        why: 'The duplicate flow is submit, refused, "not a duplicate", submit again. If the refusal were stored, the second submit would be a 422.',
+      },
+      {
+        choice: 'The key follows the request, not the form open.',
+        why: 'If a reply is lost after the server saved and the person then edits the text, a reused key is a 422; an approve, overturn, approve-again would replay the first approval. A changed request or a success gets a new key.',
+      },
+      {
+        choice: 'Say what was not proved.',
+        why: "Two API processes were not run (the guarantee is Postgres's unique index), and a replay skips the role check for a review. Both are written down.",
+      },
+    ],
+    before: [
+      'A retry after a successful create was told it was a duplicate of itself.',
+      "The web never repeated a write, so a lost reply was always the person's problem.",
+    ],
+    after: [
+      'A retry with the same key returns the first answer, and one question exists.',
+      'Two tabs still collide: two keys, so the duplicate detector answers the second.',
+    ],
+    pr: { number: 10, url: `${REPO}/pull/10` },
+    record: 'docs/201/T-42-idempotency-keys.md',
+  },
 ];
