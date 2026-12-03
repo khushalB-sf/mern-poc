@@ -331,4 +331,49 @@ export const TASKS_201: Task201[] = [
     pr: { number: 7, url: `${REPO}/pull/7` },
     record: 'docs/201/T-34-authorization-policy.md',
   },
+  {
+    ticket: 'UNT-T56801',
+    id: 'T-39',
+    title: 'Correlation id and tracing: link a browser action to a log line (201 2.1, 2.2)',
+    modules: ['2.1', '2.2'],
+    did: [
+      'Made the browser the origin of the id: a W3C traceparent on every API call, the same trace across a 401, the refresh and the retry, shown as "(reference …)" on a server error.',
+      'Put that id on every log line of the request and in X-Trace-Id, without touching the server-made request id. A bad header is replaced, never echoed; the logger no longer writes the raw header.',
+      'Stopped logging successful health and metrics probes (failing ones are still logged) and extended the redaction tests.',
+      'Added OpenTelemetry behind TELEMETRY=azure (off by default) with custom spans for the search and the duplicate check, and proved it on the built API against a fake ingestion endpoint.',
+      'Wrote a KQL cheat-sheet and a find-the-slow-request exercise on real captured data, with an answer key a test checks.',
+    ],
+    decisions: [
+      {
+        choice: 'One id: the trace id of a W3C traceparent, not a custom correlation header.',
+        why: 'The log field and the backend operation id are then the same characters by construction. Two ids would need a join, and the join is what breaks.',
+      },
+      {
+        choice:
+          'Spike first: run the built API under plain node against a fake endpoint before deciding anything.',
+        why: 'It showed the instrumentation attaches only if telemetry starts before the app is imported, that an unhandled flush error can crash the process, and that a leaner package set would create a second copy of the tracing API.',
+      },
+      {
+        choice:
+          'Sampling is our own rate limit; spans carry counts and flags, never text; the query string is scrubbed.',
+        why: 'A caller\'s "sampled" flag must not decide our volume, and telemetry is a second copy of the data with a different audience.',
+      },
+      {
+        choice: 'Say what was not proved.',
+        why: 'Azure acceptance and the KQL syntax were not run against a workspace. The page says so, next to every query.',
+      },
+    ],
+    before: [
+      'The request id was made by the server: nothing a person could quote linked a screen to a log line.',
+      'Metrics only: no trace, no way to say which step of a slow request was slow.',
+      'Health probes filled the access log.',
+    ],
+    after: [
+      'A server error on screen carries the id; grep the logs or filter the trace by it.',
+      'Telemetry is one flag, off by default, and cannot take the service down.',
+      'A reproducible exercise shows how to find a slow request from telemetry alone (it found that broad keyword searches were 7 times slower, down to one statement).',
+    ],
+    pr: { number: 8, url: `${REPO}/pull/8` },
+    record: 'docs/201/T-39-correlation-and-tracing.md',
+  },
 ];
