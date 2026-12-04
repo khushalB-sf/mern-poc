@@ -136,13 +136,9 @@ export async function createUser(db: Db, log: Logger, actor: AuthUser, input: Ne
       await recordAudit(tx, log, {
         type: 'USER_CREATED',
         actorId: actor.id,
-        // Audit keys keep the old spelling (T-32 decision 4): the log is append-only.
-        payload: {
-          userId: created.id,
-          email: input.email,
-          role: input.role,
-          clientIds: departmentIds,
-        },
+        // Audit keys keep the old spelling (T-32 decision 4): the log is append-only. No email: the trail can never forget it,
+        // and the user row (where it can be anonymised) is found by `userId` (docs/data-classification.md).
+        payload: { userId: created.id, role: input.role, clientIds: departmentIds },
       });
       return loadUser(tx, created.id);
     });
@@ -200,12 +196,12 @@ export async function updateUser(
       if (stopsBeingAdmin) await assertAnotherAdminRemains(tx, id);
 
       const data: Prisma.AppUserUpdateInput = {};
-      const changed: Record<string, { from: InputJsonValue | null; to: InputJsonValue | null }> =
-        {};
+      const changed: Record<string, InputJsonValue> = {};
       const set = <K extends 'name' | 'email' | 'active'>(k: K, v: UserPatch[K]) => {
         if (v !== undefined && v !== current[k]) {
           data[k] = v;
-          changed[k] = { from: current[k], to: v };
+          // A name or an email is personal data and the trail never forgets: record that it changed, not what it was.
+          changed[k] = k === 'active' ? { from: current[k], to: v } : 'changed';
         }
       };
       set('name', patch.name);
@@ -243,6 +239,30 @@ export async function updateUser(
   }
 }
 
+/** How long a deleted account can be restored. After this its personal data is anonymised (docs/data-classification.md). */
+export const USER_RESTORE_WINDOW_DAYS = 30;
+const restoreCutoff = (now = Date.now()) =>
+  new Date(now - USER_RESTORE_WINDOW_DAYS * 24 * 3600 * 1000);
+
+/**
+ * Anonymises, in place, every user deleted more than USER_RESTORE_WINDOW_DAYS ago: the email and name stop being personal data and
+ * the password can no longer be verified. The row stays, because questions and audit events point at it (`ON DELETE RESTRICT`), and
+ * the audit viewer reads the actor's name from this row, so the trail follows. Returns how many accounts it changed.
+ *
+ * Safe to run twice and from two processes (T-45 is about that timer running once per replica): a row already anonymised is not
+ * selected again, and `SKIP LOCKED` makes a second run leave alone the rows the first one holds instead of waiting or deadlocking.
+ */
+export async function anonymiseDeletedUsers(db: Db, now = Date.now()): Promise<number> {
+  return db.$executeRaw`
+    WITH victims AS (
+      SELECT id FROM app_user
+       WHERE deleted_at < ${restoreCutoff(now)} AND email NOT LIKE '%@anonymised.invalid'
+       ORDER BY id FOR UPDATE SKIP LOCKED)
+    UPDATE app_user u
+       SET email = 'deleted-' || u.id::text || '@anonymised.invalid', name = 'Deleted user', password_hash = '!anonymised'
+      FROM victims v WHERE u.id = v.id`;
+}
+
 /**
  * Undoes deleteUser. The account comes back switched off: the sessions it had were already signed out,
  * and letting someone in again is a decision an admin makes explicitly (edit, set active).
@@ -250,16 +270,24 @@ export async function updateUser(
 export async function restoreUser(db: Db, log: Logger, actor: AuthUser, id: string) {
   return db.$transaction(async (tx) => {
     // Row lock first: two restores of one user are one restore and one 404, not two audit rows (T-33).
-    const deleted = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
+    const deleted = await tx.$queryRaw<{ id: string; deleted_at: Date }[]>`
+      SELECT id, deleted_at FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
     if (deleted.length === 0) throw notFound('Deleted user not found');
+    // Decided by time, not by "has the job run yet", so this does not wait for the six-hourly timer (the same idea as T-42's expired keys).
+    if (deleted[0]!.deleted_at < restoreCutoff()) {
+      throw new AppError(
+        409,
+        'RESTORE_WINDOW_PASSED',
+        `This account was deleted more than ${USER_RESTORE_WINDOW_DAYS} days ago and has been anonymised`,
+      );
+    }
     const current = await tx.appUser.findFirst({ where: { id, deletedAt: { not: null } } });
     if (!current) throw notFound('Deleted user not found');
     await tx.appUser.update({ where: { id }, data: { deletedAt: null, active: false } });
     await recordAudit(tx, log, {
       type: 'USER_RESTORED',
       actorId: actor.id,
-      payload: { userId: id, email: current.email, role: current.role },
+      payload: { userId: id, role: current.role },
     });
     return loadUser(tx, id);
   });
@@ -278,7 +306,7 @@ export async function deleteUser(db: Db, log: Logger, actor: AuthUser, id: strin
     await recordAudit(tx, log, {
       type: 'USER_DELETED',
       actorId: actor.id,
-      payload: { userId: id, email: current.email, role: current.role },
+      payload: { userId: id, role: current.role },
     });
   });
 }

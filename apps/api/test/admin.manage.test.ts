@@ -125,7 +125,8 @@ describe('edit a user', () => {
     });
     const [event] = await db.auditEvent.findMany({ where: { type: 'USER_UPDATED' } });
     expect(event!.payload).toMatchObject({
-      changes: { name: { from: 'authorA', to: 'Renamed' } },
+      // a name is personal data and the trail never forgets (T-43): which field changed, not its old value
+      changes: { name: 'changed', email: 'changed', active: { from: true, to: false } },
       passwordReset: false,
     });
   });

@@ -18,7 +18,7 @@ How to read it: every row names the file or test that is the mitigation, so a cl
 | Restricted questions (department-scoped) | The product's whole promise: a person sees only what they are granted |
 | Accounts and credentials (password hashes, session and refresh tokens, API keys) | Taking one is taking the person |
 | The audit trail | The only evidence of who did what; useless if it can be edited |
-| Personal data (email, name; classified in T-43 subtask 3) | Legal and trust cost if it leaks, and it must be removable |
+| Personal data (email, name; `docs/data-classification.md`) | Legal and trust cost if it leaks, and it must be removable |
 | Availability | A question bank nobody can reach is not one |
 
 | Actor | Trusted with |
@@ -126,7 +126,7 @@ Considered, not applicable: S (the database is reached over a private network wi
 |---|---|---|---|
 | D | Redis is down or slow and takes every request with it | Circuit breaker with an in-memory fallback; requests keep their per-process limit (`apps/api/src/http/breaker.ts`; `apps/api/test/breaker.test.ts`, `drill.test.ts`) | Mitigated |
 | T | Someone with Redis access resets counters | Redis holds rate-limit counters only; no session, token or question data (`apps/api/src/http/redisStore.ts`) | Accepted: the worst case is a lifted rate limit |
-| I | The login limiter's key contains the email address | Keys live one window (a minute) and hold no password or token | Accepted, classified in T-43 subtask 3 |
+| I | The login limiter's key contains the email address | Keys live one window (a minute) and hold no password or token | Accepted, classified in `docs/data-classification.md` |
 
 Considered, not applicable: S, R, E.
 
@@ -241,7 +241,7 @@ Status key: **Done** = built and covered by a test; **Open** = not done. Where a
 6. **Database hardening (Low).** Add `statement_timeout` (stops a pathological search holding a connection), `sslmode=require` if the database is ever off-host, a least-privilege database role for the API (no DDL), and row-level security later (deferred in ADR-005).
    **Status: Partly done.** `statement_timeout` is set (`DB_STATEMENT_TIMEOUT_MS`, tested), and so is a connection timeout (`DB_CONNECT_TIMEOUT_MS`, T-41: a silent database no longer holds a request for ever). `sslmode`, a least-privilege database role and row-level security are not done.**
 7. **Retention (Low).** Expired refresh tokens are never purged (table grows); soft-deleted users keep their email forever. Better: a nightly purge job and an anonymisation step for erasure requests.
-   **Status: Partly done.** A purge job removes expired and revoked refresh tokens (tested). Anonymisation of deleted users is not done.**
+   **Status: Mostly done (T-43).** A purge job removes expired and revoked refresh tokens (tested). A deleted user can be restored for 30 days and is then **anonymised in place** (email, name and password hash), by the same six-hourly timer, safe to run twice or from two processes (`apps/api/test/retention.test.ts`). New audit events carry ids, not emails or names. Every column now has a class, a retention and an erasure in `docs/data-classification.md`, and a test fails if one is missing. **Not done, and a decision for the owner:** audit rows written before T-43 may still hold emails and cannot be edited (the append-only trigger), and the access log records search text and IP addresses (T-39 kept that on purpose).
 8. **Container supply chain (Low).** `prisma` (CLI) is a runtime dependency only to run migrations. Better: run migrations from a separate build stage so the CLI and its vulnerable transitive packages are not in the runtime image.
    **Status: Done.** Migrations run in a separate `migrate` image target; the built API image was inspected and has no Prisma CLI. The four high advisories that remain in `npm audit` are in the CLI's tooling.**
 9. **CI (Low).** No pipeline yet. Better: run `npm test`, `npm audit --omit=dev`, lint and a secret scan on every push (the suites here run in about 40 seconds).
