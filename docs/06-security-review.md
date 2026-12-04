@@ -5,6 +5,183 @@ Method: read the code, then try to break it. Every attack is a test that asserts
 
 Attack suites: `apps/api/test/security.auth.test.ts`, `security.access.test.ts`, `security.input.test.ts`, `security.http.test.ts`, `apps/web/test/security.xss.test.tsx`. Pure logic: `apps/api/test/unit.test.ts`, `apps/web/test/dropdown.test.tsx`. Run with `npm test -w @qb/api` and `npm test -w @qb/web`; coverage with `npm run test:cov -w @qb/api` (or `-w @qb/web`).
 
+## Threat model (T-43)
+
+The sections below this one list **attacks that were tried**. This section is the other half: **where the edges are and what could go wrong at each one**, so the next attack is found by walking a checklist, not by someone's imagination. The teaching version, with the reasoning, is `docs/201/T-43-security-architecture.md`.
+
+How to read it: every row names the file or test that is the mitigation, so a claim can be checked by opening it (`apps/api/test/security.docs.test.ts` fails if a path named in this file does not exist). **Status** is one of *Mitigated* (a test or the code enforces it), *Partly* (said what is missing), *Open* (not done, with who decides or which ticket), *Accepted* (a decision, with the reason).
+
+### What is being protected, and from whom
+
+| Asset | Why it matters |
+|---|---|
+| Restricted questions (department-scoped) | The product's whole promise: a person sees only what they are granted |
+| Accounts and credentials (password hashes, session and refresh tokens, API keys) | Taking one is taking the person |
+| The audit trail | The only evidence of who did what; useless if it can be edited |
+| Personal data (email, name; classified in T-43 subtask 3) | Legal and trust cost if it leaks, and it must be removable |
+| Availability | A question bank nobody can reach is not one |
+
+| Actor | Trusted with |
+|---|---|
+| Anonymous internet | Nothing: login and health only |
+| USER / AUTHOR / REVIEWER | What the policy gives them (`docs/permissions.md`) |
+| ADMIN | Everything in the app (one super-role: loophole 1 below) |
+| A script holding an API key | At most what its owner may do, read-only (T-34) |
+| The operator who deploys | The secrets and the seed: the person who can make a default permanent |
+| A developer, a dependency, a base image | Code that runs in CI and in production |
+
+### Trust boundaries
+
+```mermaid
+flowchart LR
+  subgraph Internet[Untrusted]
+    BR[Browser]
+    SC[Script with an API key]
+  end
+  subgraph Host[Our host: one compose project]
+    CD[Caddy TLS, optional]
+    NG[nginx: static UI and /api proxy]
+    API[Express API]
+    MG[migrate job]
+    PG[(PostgreSQL)]
+    RD[(Redis, optional)]
+  end
+  subgraph Cloud[Outside our network]
+    AI[Application Insights, optional]
+  end
+  subgraph Supply[Supply chain]
+    DEV[Developer] --> CI[GitHub Actions] --> IMG[Container images]
+    NPM[npm registry] --> CI
+    BASE[Docker Hub base images] --> CI
+  end
+  OP[Operator: .env and compose] -.secrets.-> API
+  OP -.secrets.-> MG
+  BR -- B1 --> CD --> NG
+  BR -- B1 --> NG
+  SC -- B6 --> NG
+  NG -- B2 --> API
+  API -- B3 --> PG
+  MG -- B3 --> PG
+  API -- B4 --> RD
+  API -- B5 --> AI
+  OP -. B7 .-> Host
+  CI -. B8 .-> Host
+```
+
+A boundary is drawn where the **trust level changes**, not where a folder changes. B1 the internet to nginx. B2 nginx to the API. B3 the API to the database. B4 the API to Redis. B5 the API to telemetry (data leaves our network). B6 a script with an API key (a second kind of caller). B7 the operator to the deployment (where a default becomes a deployed secret). B8 the developer to CI to the images.
+
+### STRIDE at each boundary
+
+Spoofing, **T**ampering, **R**epudiation, **I**nformation disclosure, **D**enial of service, **E**levation of privilege. Only threats that apply are listed; the line under each table says which letters were considered and found not to apply.
+
+**B1 Internet to nginx (the browser)**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| S | Credential stuffing, guessing, one email rotated or many | Two login limiters, per IP and email and per IP overall; Argon2id (`apps/api/src/modules/auth/password.ts`; `apps/api/test/security.auth.test.ts` A1) | Mitigated |
+| S | A stolen access token keeps working after logout | Token carries the session id, checked on every request (`security.auth.test.ts` A3, R12) | Mitigated |
+| S | Weak or breached passwords | Minimum length 8 only; a stronger policy was built and removed at the owner's request (loophole 4) | Accepted |
+| T | CSRF from another site | `SameSite=Strict` cookies plus an Origin allow-list (`apps/api/src/http/csrf.ts`; `security.auth.test.ts` A4, A5) | Mitigated |
+| T | Stored or reflected XSS, a hostile question | Everything rendered as text; CSP with `script-src 'self'` (`apps/web/security-headers.inc`; `apps/web/test/security.xss.test.tsx`; `apps/api/test/security.input.test.ts` C4) | Mitigated |
+| T | Extra fields in a body (mass assignment) | Strict schemas reject unknown and privileged fields (`apps/api/test/security.access.test.ts` B4) | Mitigated |
+| R | An admin or author denies an action | Append-only audit trail, row and log line, committed with the change (`apps/api/test/audit.immutable.test.ts`) | Partly: the trail is not shipped to a log store outside the database (loophole 2) |
+| I | Learning that a restricted question exists | A question you may not see answers exactly like one that does not exist (`security.access.test.ts` B3) | Mitigated |
+| I | Browser or proxy caches per-user JSON | `Cache-Control: no-store` on `/api` (`apps/api/test/security.http.test.ts` D1; `apps/web/nginx.conf`) | Mitigated |
+| I | Stack traces, SQL or versions in errors and headers | Generic 500, helmet, no `X-Powered-By`, `server_tokens off` (`security.http.test.ts` D2, D4) | Mitigated |
+| I | The demo password shipped in the web bundle | Built only with the demo panel on | Open (T-43 subtask 4) |
+| D | A flood of requests, a huge body, an expensive search | Per-user and per-IP limits, `client_max_body_size 200k`, `statement_timeout` (`apps/api/test/ratelimit.test.ts`; `apps/api/test/timeouts.test.ts`; `apps/web/nginx.conf`) | Partly: limits are per process unless Redis is set, and nginx has no `limit_req` (loophole 5) |
+| D | A flood of questions buries the reviewers | Duplicate check only | Open: no per-author quota (loophole 3) |
+| E | Reading or doing what the role does not allow | One policy module, an admin-route sweep over the whole manifest, a wrong-department sweep (`apps/api/src/policy/index.ts`; `apps/api/test/policy.matrix.test.ts`; `security.access.test.ts` B1, B2) | Mitigated |
+
+Considered, not applicable: none.
+
+**B2 nginx to the API**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| S | A client chooses its own rate-limit identity with `X-Forwarded-For` | `TRUST_PROXY` counts the proxies, default 0; compose sets 1 (`security.auth.test.ts` A2; `security.http.test.ts` D5) | Mitigated |
+| E | Reaching the API port directly and skipping nginx's limits and headers | API and database ports bound to `127.0.0.1` (`compose.yaml`, R3) | Mitigated for compose; a different deployment must keep the same rule |
+| T | A caller-chosen request id or `traceparent` forges log lines | Request id generated server-side; `traceparent` validated and redacted from the access log (`apps/api/test/trace.attack.test.ts`; `apps/api/src/http/app.ts`) | Mitigated |
+| I | Plain http between the browser and nginx when TLS is not configured | HSTS is set by Caddy (`deploy/Caddyfile`, the `tls` profile); Secure cookies need `COOKIE_SECURE=true` | Accepted for local use over http; `COOKIE_SECURE` is the switch, and the API refuses dev-only secrets with it |
+
+Considered, not applicable: R, D (counted at B1; the proxy adds no new surface).
+
+**B3 The API to PostgreSQL (and the `migrate` job)**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| T | SQL injection | Parameterised queries only; `$queryRawUnsafe` banned by lint and by a test (`eslint.config.js`; `apps/api/test/hardening.test.ts`; `security.input.test.ts` C1) | Mitigated |
+| T | The audit trail is edited or deleted | Trigger refuses `UPDATE` and `DELETE` (`apps/api/prisma/migrations/20261124090000_audit_append_only/migration.sql`; `audit.immutable.test.ts`) | Mitigated; `TRUNCATE` is not covered (privileges, loophole 6) |
+| T | A half-finished change leaves data and audit out of step | Audit written in the same transaction as the change (`apps/api/test/concurrency.partial-failure.test.ts`) | Mitigated |
+| I | **A backup file holds every hash and every personal field, unencrypted** | `scripts/backup.sh` writes a plain custom-format dump to the current directory | Open: encrypt, restrict permissions, set a retention (owner decision; no ticket yet) |
+| I | The database is reachable from the network, or the link is not encrypted | Published on `127.0.0.1` only; `sslmode` is not set because the database is on the compose network | Partly (loophole 6) |
+| D | A slow query or a silent database holds connections for ever | Connect timeout 2 s, statement timeout 15 s, a 503 for a busy database (`apps/api/test/budget.test.ts`, `timeouts.test.ts`) | Mitigated |
+| E | A bug in the API becomes arbitrary change in the database | The API's database role can also change the schema; row-level security is a spike only (`docs/spikes/rls.md`) | Open: least-privilege role and RLS (loophole 6) |
+
+Considered, not applicable: S (the database is reached over a private network with a password the operator sets).
+
+**B4 The API to Redis (optional)**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| D | Redis is down or slow and takes every request with it | Circuit breaker with an in-memory fallback; requests keep their per-process limit (`apps/api/src/http/breaker.ts`; `apps/api/test/breaker.test.ts`, `drill.test.ts`) | Mitigated |
+| T | Someone with Redis access resets counters | Redis holds rate-limit counters only; no session, token or question data (`apps/api/src/http/redisStore.ts`) | Accepted: the worst case is a lifted rate limit |
+| I | The login limiter's key contains the email address | Keys live one window (a minute) and hold no password or token | Accepted, classified in T-43 subtask 3 |
+
+Considered, not applicable: S, R, E.
+
+**B5 The API to telemetry (Application Insights, off by default)**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| I | Question text, an email or a search term leaves our network inside a trace | Spans carry no payload; the query string is scrubbed on every span; a test sends canaries through the real export path (`apps/api/src/telemetry.ts`, `apps/api/src/spans.ts`; `apps/api/test/telemetry.exporter.test.ts`) | Mitigated |
+| I | The connection string (it holds the instrumentation key) leaks | Never logged or echoed in an error (`apps/api/src/config/env.ts`) | Mitigated |
+| D | The exporter blocks shutdown or floods the endpoint | Sampling is our own rate limit; the exporter cannot stop the process exiting (`telemetry.exporter.test.ts`) | Mitigated |
+| I | How long Application Insights keeps what it received | Set in Azure, not in this repository | Open: name the setting in the deployment runbook |
+
+Considered, not applicable: S, T, R, E.
+
+**B6 A script with an API key**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| S | A leaked key | The secret is shown once and only its SHA-256 is stored; keys expire and can be revoked; a deactivated or deleted owner revokes theirs (`apps/api/src/modules/keys/keys.ts`; `apps/api/test/apikeys.test.ts`) | Mitigated |
+| E | A key does more than a person could | Default-deny allow-list of read routes, and always capped by the owner's rights right now (`apikeys.test.ts` "default-deny", "never exceeds its owner") | Mitigated |
+| R | A key is made or revoked unseen | Both are audited (`apikeys.test.ts` "audit and the limits") | Mitigated |
+| I | The key is written to a log | `Authorization` is redacted in the access log (`apps/api/src/http/app.ts`) | Mitigated |
+| D | One script hammers the API | Own rate limit (`apikeys.test.ts`) | Mitigated |
+
+Considered, not applicable: T (keys are read-only).
+
+**B7 The operator to the deployment**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| S, E | **The published demo password is the default** of a stack that was started with nothing configured | Today it is the compose default and only an https plus seeding combination is refused (`compose.yaml`, `apps/api/src/config/env.ts`; `security.auth.test.ts` A7) | Open (T-43 subtask 4) |
+| S | Dev-only JWT secrets reach a real deployment | The API refuses them when `COOKIE_SECURE=true` (`security.auth.test.ts` A7) | Mitigated for https; Accepted over http (local) |
+| I | A secret committed to git | `.env` is ignored and history was scanned once by hand; nothing scans on each push | Open (T-43 subtask 2) |
+| I | Secrets are visible in `docker inspect` and the process environment | Compose passes them as environment variables | Accepted for this scope; a real deployment uses its platform's secret store |
+| T | The migration tooling's vulnerabilities reach the serving image | Migrations run from a separate `migrate` image; the runtime image has no Prisma CLI (`apps/api/Dockerfile`) | Mitigated |
+| E | No admin left after two admins act at once | Active admins locked and counted in the transaction (`security.auth.test.ts` A8) | Mitigated |
+
+Considered, not applicable: R, D.
+
+**B8 The developer to CI to the images (supply chain)**
+
+| | Threat | Mitigation (evidence) | Status |
+|---|---|---|---|
+| T | A malicious or vulnerable dependency | Exact versions and a lockfile; `npm audit` fails the build on critical (`.github/workflows/ci.yml`) | Partly: the four known highs in the Prisma CLI's tooling are accepted; Dependabot is not set up (T-43 subtask 2) |
+| T | A vulnerable OS package in a base image | Nothing looks at the images | Open (T-43 subtask 2) |
+| I | A committed secret reaches the repository | Nothing scans history on each push | Open (T-43 subtask 2) |
+| E | A compromised workflow step reaches the repository | `permissions: contents: read`; first-party actions only, pinned by tag (`ci.yml`) | Partly: tags can move; pinning by commit and signing images are not done |
+| R | Which commit built this image | Not recorded: no SBOM, no provenance | Open (no ticket) |
+
+Considered, not applicable: S, D.
+
+### The residual risks, ranked
+
+The rows above that are not *Mitigated*, in the order I would fix them: (1) the demo-password default and the secret-scanning gap, because both are one forgotten setting away from a breach (T-43 subtasks 2 and 4); (2) unencrypted backups holding every hash and personal field (B3); (3) one super-role admin and an API database role that can change the schema (loopholes 1 and 6 below); (4) image scanning and Dependabot (T-43 subtask 2); (5) supply-chain provenance and pinned action commits (B8).
+
 ## Result in one table
 
 | ID | Severity | Finding | Evidence (test) | Status |
