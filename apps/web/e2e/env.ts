@@ -26,6 +26,8 @@ export const apiEnv = () => ({
   JWT_REFRESH_SECRET: 'e2e-refresh-secret-9876543210-9876543210',
   ALLOWED_ORIGINS: `http://localhost:${WEB_PORT}`,
   COOKIE_SECURE: 'false',
+  // The journeys sign in as the seeded demo users with this password (the specs hard-code it). There is no default any more, and CI has no .env.
+  SEED_PASSWORD: 'Passw0rd!demo',
   LOG_LEVEL: 'warn',
   // Every test signs in from the same address; the limits are not what is under test here.
   RATE_LIMIT_LOGIN_PER_MIN: '1000',

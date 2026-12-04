@@ -7,8 +7,9 @@ COPY apps/web/package.json apps/web/
 RUN npm ci -w @qb/web
 COPY tsconfig.base.json ./
 COPY apps/web apps/web
-# Shows the Demo accounts panel on the login page; it fills in the email and the demo password (so the password is in the bundle). Set false for real deployments.
-ARG VITE_SHOW_DEMO_ACCOUNTS=true
+# Shows the Demo accounts panel on the login page; it fills in the email and the demo password (so the password is in the bundle).
+# Off unless asked for (T-43): a build that nobody configured must not carry a demo credential. compose.yaml says the same.
+ARG VITE_SHOW_DEMO_ACCOUNTS=false
 ENV VITE_SHOW_DEMO_ACCOUNTS=$VITE_SHOW_DEMO_ACCOUNTS
 RUN npm run build -w @qb/web
 

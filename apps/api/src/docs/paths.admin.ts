@@ -127,7 +127,7 @@ export const adminPaths = {
       tags: ['Admin'],
       summary: 'Restore a deleted user (ADMIN)',
       description:
-        'The account returns switched off (inactive) with its role and department grants; sessions signed out by the delete stay signed out. Set it active to let the person in again.',
+        'The account returns switched off (inactive) with its role and department grants; sessions signed out by the delete stay signed out. Set it active to let the person in again. Only for 30 days after the delete: after that the name and email are anonymised (see docs/data-classification.md) and the restore is refused with 409.',
       security: secured,
       parameters: [idParam],
       responses: {
@@ -139,6 +139,11 @@ export const adminPaths = {
         401: R[401],
         403: R[403],
         404: errorResponse('Not deleted', 'NOT_FOUND', 'Deleted user not found'),
+        409: errorResponse(
+          'Deleted more than 30 days ago',
+          'RESTORE_WINDOW_PASSED',
+          'This account was deleted more than 30 days ago and has been anonymised',
+        ),
       },
     },
   },

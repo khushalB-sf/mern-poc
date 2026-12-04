@@ -360,14 +360,42 @@ describe('A7 default credentials never reach a real deployment', () => {
     JWT_ACCESS_SECRET: 'p'.repeat(32),
     JWT_REFRESH_SECRET: 'q'.repeat(32),
   };
-  it('refuses to start over https while seeding demo accounts with the published default password', () => {
-    expect(() => loadConfig({ ...secure, SEED_ON_START: 'true' })).toThrow(/SEED_PASSWORD/);
+  const PUBLISHED = 'Passw0rd!demo';
+  it('refuses to start over https while seeding demo accounts with the published password', () => {
+    expect(() =>
+      loadConfig({ ...secure, SEED_ON_START: 'true', SEED_PASSWORD: PUBLISHED }),
+    ).toThrow(/custom SEED_PASSWORD/);
   });
   it('allows it with a custom seed password, or without seeding', () => {
     expect(() =>
       loadConfig({ ...secure, SEED_ON_START: 'true', SEED_PASSWORD: 'Another-Str0ng-One!' }),
     ).not.toThrow();
     expect(() => loadConfig({ ...secure, SEED_ON_START: 'false' })).not.toThrow();
+  });
+
+  // T-43: the published password used to be what you got by configuring nothing (a default in the schema and in compose.yaml).
+  it('there is no default: an environment that sets no seed password has none, in production too', () => {
+    expect(loadConfig(testEnv).SEED_PASSWORD).toBeUndefined();
+    expect(loadConfig({ ...testEnv, NODE_ENV: 'production' }).SEED_PASSWORD).toBeUndefined();
+  });
+  it('seeding demo accounts without writing a password down is refused, over http and https, blank or unset', () => {
+    for (const env of [testEnv, secure]) {
+      expect(() => loadConfig({ ...env, SEED_ON_START: 'true' })).toThrow(/needs SEED_PASSWORD/);
+      // compose passes an option that is off as an empty string
+      expect(() => loadConfig({ ...env, SEED_ON_START: 'true', SEED_PASSWORD: '' })).toThrow(
+        /needs SEED_PASSWORD/,
+      );
+    }
+  });
+  it('and the error says what to do instead (a stale .env must not leave a person guessing)', () => {
+    expect(() => loadConfig({ ...testEnv, SEED_ON_START: 'true' })).toThrow(
+      /SEED_ON_START=false.*ADMIN_EMAIL/s,
+    );
+  });
+  it('the published password still works on a laptop when it is written down on purpose', () => {
+    expect(() =>
+      loadConfig({ ...testEnv, SEED_ON_START: 'true', SEED_PASSWORD: PUBLISHED }),
+    ).not.toThrow();
   });
 });
 
