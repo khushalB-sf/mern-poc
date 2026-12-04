@@ -26,8 +26,11 @@ function shutdown(signal: string) {
   shuttingDown = true;
   logger.info({ signal }, 'worker shutting down');
   setTimeout(() => process.exit(1), 10_000).unref(); // hard stop, as in main.ts
-  clearInterval(maintenance);
-  void db.$disconnect().then(() => process.exit(0));
+  // Wait for a run in progress (a purge is cut off by nothing), then close the database.
+  void maintenance
+    .stop()
+    .then(() => db.$disconnect())
+    .then(() => process.exit(0));
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

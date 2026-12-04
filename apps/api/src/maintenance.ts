@@ -156,15 +156,41 @@ export async function runJob(
   return locked === 'skipped' ? 'skipped' : outcome;
 }
 
-/** Runs the jobs now and every six hours. The timer never keeps the process alive on shutdown. */
-export function startMaintenance(db: Db, logger: Logger) {
-  const run = () => {
-    for (const job of JOBS) {
-      runJob(db, logger, job).catch((err) =>
-        logger.error({ err }, `housekeeping failed: ${job.what}`),
-      );
+/** How often the loop asks "is anything due?". Cheap (one read per job); it is NOT how often the jobs run: that is `Job.everyMs`. */
+export const TICK_MS = 60 * 1000;
+
+/**
+ * The loop of the worker (T-45). Every tick it offers each job to `runJob`, which decides from the `job_run` row whether it is due. That
+ * one rule is what gives:
+ * - catch-up: a worker that was down for 20 hours finds a 20-hour-old success on its first tick and runs the job then, not six hours later;
+ * - coalescing: twelve missed ticks are one run. Right for "delete everything older than X"; wrong for "send this week's digest", which
+ *   needs one run per missed period, so do not copy this loop for that;
+ * - once per tick across replicas (runJob's lock and second look);
+ * - no overlap: a run that outlasts a tick is not started again by this process (the in-process set) or by another (the lock).
+ *
+ * `stop()` ends the loop and waits for runs in progress, so a shutdown does not cut a purge off or close the database under it.
+ */
+export function startMaintenance(
+  db: Db,
+  logger: Logger,
+  { jobs = JOBS, tickMs = TICK_MS }: { jobs?: Job[]; tickMs?: number } = {},
+) {
+  const inFlight = new Map<string, Promise<unknown>>();
+  const tick = () => {
+    for (const job of jobs) {
+      if (inFlight.has(job.name)) continue;
+      const attempt = runJob(db, logger, job)
+        .catch((err) => logger.error({ err }, `housekeeping failed: ${job.what}`))
+        .finally(() => inFlight.delete(job.name));
+      inFlight.set(job.name, attempt);
     }
   };
-  run();
-  return setInterval(run, SIX_HOURS).unref();
+  tick();
+  const timer = setInterval(tick, tickMs).unref(); // never keeps the process alive on its own
+  return {
+    async stop() {
+      clearInterval(timer);
+      await Promise.all(inFlight.values());
+    },
+  };
 }
