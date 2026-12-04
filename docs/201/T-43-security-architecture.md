@@ -48,7 +48,7 @@ Read from the code before deciding anything:
 
 **What.** (a) **gitleaks** over the whole git history, (b) **Trivy** over the three images this repo builds (`api` runtime, `migrate`, `web`), (c) **Dependabot** for npm, GitHub Actions and the Dockerfiles' base images.
 
-**Why each gate is where it is.** A gate that is red all the time teaches people to ignore it. `ci.yml` already says: the Prisma CLI's four known *high* advisories live in the `migrate` image only, and only *critical* fails the build. The image gate copies that policy: **fail on CRITICAL that has a fix available; print HIGH**. The point of writing this down is that "we accept this" is a decision with an owner, not a log line.
+**Why each gate is where it is.** (Written before the first scan was run. The first scan showed the CRITICAL gate was red on all three images, so the images were changed; see "What changed from the plan".) A gate that is red all the time teaches people to ignore it. `ci.yml` already says: the Prisma CLI's four known *high* advisories live in the `migrate` image only, and only *critical* fails the build. The image gate copies that policy: **fail on CRITICAL that has a fix available; print HIGH**. The point of writing this down is that "we accept this" is a decision with an owner, not a log line.
 
 **How.** Both tools run as their official container (`docker run …`), so the *same command* works on a laptop and in CI, and there is no third-party GitHub Action in the chain that could itself be compromised or need a licence. The secret scan needs `fetch-depth: 0`, because the default checkout is shallow (one commit), and a scan of one commit says nothing about history. A scanner that has never gone red proves nothing, so each gets a **positive control**: plant a fake secret / scan an image known to be vulnerable, and show it fail.
 
@@ -137,6 +137,14 @@ Read from the code before deciding anything:
 - **The new CI jobs have not run on GitHub.** Running them needs a push. Each tool ran in its container locally, the workflow passes `actionlint`, and the Dependabot file validates against its published schema. The first real run may still surprise us (a registry rate limit on the vulnerability database is the likeliest, which is why the scan shares one cache directory).
 - **HIGH findings are reported, not gating** (six Debian packages and three Prisma-tooling packages in the API image). Failing on HIGH would be red for ever until the base image catches up.
 - **The 201 tasks page entry for T-43** waits for a pull request (its test requires a real PR URL), exactly as T-42's did.
+- **Rows 2.6 and 3.6 on the 201 page stay "Partly".** I first marked them Built, then read the questions that define the two modules (`apps/api/src/seed/learning201.questions.ts`). 2.6 asks where secrets live and how one is rotated (a secret manager with a managed identity): this repo keeps them in `.env` and compose environment variables, which the threat model accepts for local use. 3.6 asks for defence in depth down to the database (authorisation "in the service, in the query and in the database"): the database layer is a spike (`docs/spikes/rls.md`). The page's own rule is Built only when every topic is covered, so 2.6 points at T-47 (Azure identity and secrets) and 3.6 at T-52 (the Stage 3 design ticket); the owner may re-home them.
+
+## First-push checklist (what only a real GitHub run can show)
+
+1. **gitleaks**: its log must say **more than one commit** was scanned. That is the in-CI proof that `fetch-depth: 0` worked. It was only run on Docker Desktop, with the repository mounted read-only.
+2. **Trivy**: the vulnerability-database download can be rate-limited on GitHub runners; the shared cache directory reduces it to one download per job, but only a real run shows it. Also confirm the Docker socket mount works on `ubuntu-latest`.
+3. **Dependabot**: a schema-valid file does not prove it finds the `apps/api` and `apps/web` manifests under the root npm workspace. Check the repository's Dependabot tab after the push, and that its first pull requests target `dev`.
+4. **The `images` job's build time** (three image builds): if it is slow, build `api` and `migrate` in one `docker build` invocation sharing layers.
 
 ## How to verify it yourself
 

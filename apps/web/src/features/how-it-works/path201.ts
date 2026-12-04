@@ -316,7 +316,7 @@ export const MODULES_201: Module201[] = [
   m(
     '2.6',
     'Security',
-    'Built',
+    'Partly',
     [
       'docs/06-security-review.md',
       `${TEST}security.input.test.ts`,
@@ -327,7 +327,8 @@ export const MODULES_201: Module201[] = [
       `${TEST}deploy.defaults.test.ts`,
       'docs/201/T-43-security-architecture.md',
     ],
-    'A red-team pass whose findings were fixed and kept as tests: injection, CSRF, XSS, headers and access control. Now also in the pipeline: gitleaks over the whole git history, Trivy on the three images (fails on a fixable CRITICAL, reports HIGH) and Dependabot. The first image scan found two real CRITICALs that were not in our lockfile (npm bundled in the Node image, an Alpine package in the nginx image); both are fixed. No published demo password is the default of anything: seeding without writing one down is refused. Run locally and linted, not yet run on GitHub. Not built: failing on HIGH, signed images or build provenance, action versions pinned by commit.',
+    'A red-team pass whose findings were fixed and kept as tests: injection, CSRF, XSS, headers and access control. Now also in the pipeline: gitleaks over the whole git history, Trivy on the three images (fails on a fixable CRITICAL, reports HIGH) and Dependabot. The first image scan found two real CRITICALs that were not in our lockfile (npm bundled in the Node image, an Alpine package in the nginx image); both are fixed. No published demo password is the default of anything: seeding without writing one down is refused. Run locally and linted, not yet run on GitHub. Missing: a secret manager with a managed identity and a rotation drill (secrets are in .env and compose environment variables, accepted for local use), failing on HIGH, signed images or build provenance, action versions pinned by commit.',
+    ['T-47'],
   ),
   m(
     '2.7',
@@ -470,7 +471,7 @@ export const MODULES_201: Module201[] = [
   m(
     '3.6',
     'Security architecture',
-    'Built',
+    'Partly',
     [
       'docs/06-security-review.md',
       'docs/data-classification.md',
@@ -479,7 +480,8 @@ export const MODULES_201: Module201[] = [
       `${TEST}retention.test.ts`,
       'docs/201/T-43-security-architecture.md',
     ],
-    "A STRIDE threat model over eight trust boundaries (a diagram, a table per boundary, every mitigation naming a file or test, checked by a test), the ranked loopholes, and a classification of every column, log and backup with its retention and how it is erased (a test fails if a column is missing). Deleted users are restorable for 30 days and then anonymised; the audit trail records ids, not emails. Not built: removing emails from audit rows written before T-43 (the append-only trigger makes that the owner's decision), encrypted backups, row-level security, admin MFA, and log retention (the platform's, not enforced here).",
+    "A STRIDE threat model over eight trust boundaries (a diagram, a table per boundary, every mitigation naming a file or test, checked by a test), the ranked loopholes, and a classification of every column, log and backup with its retention and how it is erased (a test fails if a column is missing). Deleted users are restorable for 30 days and then anonymised; the audit trail records ids, not emails. Missing: the database layer of defence in depth (a least-privilege database role and row-level security: a spike only, docs/spikes/rls.md), removing emails from audit rows written before T-43 (the append-only trigger makes that the owner's decision), encrypted backups, admin MFA, and log retention (the platform's, not enforced here)",
+    ['T-52'],
   ),
   m(
     '3.7',

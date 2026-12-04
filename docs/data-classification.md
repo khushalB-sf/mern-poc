@@ -39,7 +39,7 @@ One row per group of columns that share a class. The test reads the backticked t
 | `question.author_id`, `question.reviewed_by_id`, `question.reviewed_at`, `question.created_at`, `question.updated_at` | linked | Who wrote and reviewed it, and when | Life of the question | Not erased: the id outlives the person, the name does not |
 | `question.id`, `question.department_id`, `question.status`, `question.deleted_at` | none | Structure and state | Life of the question | n/a |
 | `audit_event.actor_id`, `audit_event.at`, `audit_event.question_id`, `audit_event.type` | linked | Who did what, when | Life of the system | Never edited (trigger). The actor's name is read live from `app_user`, so anonymising the user anonymises the actor column |
-| `audit_event.payload` | content | The details of the event | Life of the system | Never edited. **New rows: ids, question text and counts only; no email, no name.** Old rows: see "Open decisions" |
+| `audit_event.payload` | content | The details of the event | Life of the system | Never edited. **New rows: ids, question and department text, tag and key labels; no person's email or name.** Old rows: see "Open decisions" |
 | `audit_event.id` | none | Row key | Life of the row | n/a |
 | `refresh_token.token_hash` | credential | Rotating sessions (SHA-256 of the token) | 7 days after expiry, 30 after use or revoke | `purgeExpiredTokens`; revoked at once on sign-out, deactivation, delete, password reset |
 | `refresh_token.user_id`, `refresh_token.family_id`, `refresh_token.expires_at`, `refresh_token.used_at`, `refresh_token.revoked_at` | linked | Which sessions a person has had | Same | `purgeExpiredTokens` |
