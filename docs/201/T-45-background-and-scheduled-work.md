@@ -53,13 +53,13 @@ Read from the code before deciding anything:
 
 ## Decision 3: every run leaves a row (`job_run`), and the API turns it into a metric
 
-**What.** A small table, one row per job name: when it last started, last succeeded, last failed (with the error text), how long the last run took, how many rows it changed, and the interval it is expected at. The runner reads it before a run (is the job due?) and writes it after.
+**What.** A small table, one row per job name: when it last started, last succeeded, last failed (with the error text), how long the last run took, how many rows it changed. (The planned `interval_seconds` column was dropped while writing it: the interval is a constant in the code, the metric reads it from there, and a second copy in the table could disagree with the first.) The runner reads it before a run (is the job due?) and writes it after.
 
 **Why.** It answers three different questions with one fact: *did it run* (a human reads the row), *is it due* (the runner compares `last_success_at + interval` to now, which is what turns the lock into "once per tick" and what gives catch-up in Decision 4), and *has it stopped* (a metric computed from the same row).
 
 **The metric is computed by the API, not the worker.** `job_last_success_timestamp_seconds{job}` and `job_interval_seconds{job}` are gauges filled at scrape time from `job_run`, on the API's existing `/metrics`. A dead worker cannot report that it is dead. A job that has **never** recorded anything still gets a series (value 0), so "the worker never started" and "the table is empty" look stale, not absent.
 
-**The alert** is `time() - job_last_success_timestamp_seconds > 2 * job_interval_seconds`: it is allowed to miss one run. It is written in `docs/observability.md`. We only claim it *alerts* if we ran something that shows the expression firing (Results will say what was run; this repo has no Prometheus, so the evidence is the gauge value on `/metrics` plus the expression evaluated in a test).
+**The alert** is `time() - job_last_success_timestamp_seconds > 2 * job_interval_seconds` for five minutes: it is allowed to miss one run. The rule is in `deploy/alerts/jobs.rules.yml`, explained in `docs/observability.md`, and unit-tested with Prometheus's own `promtool test rules` (run in Docker, and in CI). This repo has no Prometheus in its compose stack, so the claim is "the rule is tested", not "we watched it fire in a running system".
 
 **Classification.** A new table must be classified in `docs/data-classification.md` or `data.classification.test.ts` fails (T-43). `job_run` holds job names and counts, so its class is *none*. The error text is truncated and must not carry personal data: it is the error message of our own code, not a row's content, and the runner cuts it to 500 characters.
 

@@ -31,7 +31,7 @@ export interface AppDeps {
 export function createApp({ config, logger, db }: AppDeps): Express {
   restartLimiterNumbering();
   const app = express();
-  const metrics = createMetrics(config.METRICS_TOKEN);
+  const metrics = createMetrics(config.METRICS_TOKEN, db);
   app.use(metrics.middleware);
 
   // Take the client IP from X-Forwarded-For only for as many proxy hops as are configured. The default

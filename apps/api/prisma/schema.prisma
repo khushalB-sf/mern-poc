@@ -263,3 +263,18 @@ model IdempotencyKey {
   @@index([expiresAt])
   @@map("idempotency_key")
 }
+
+/// One row per background job (T-45): when it last ran and whether it worked. (How often it should run is in the code, `JOBS`.) The worker writes it; the
+/// runner reads it to decide whether the job is due; the API turns it into the "last success" metric an alert watches.
+model JobRun {
+  name            String    @id
+  lastStartedAt   DateTime? @map("last_started_at") @db.Timestamptz()
+  lastSuccessAt   DateTime? @map("last_success_at") @db.Timestamptz()
+  lastFailureAt   DateTime? @map("last_failure_at") @db.Timestamptz()
+  /// The error message of our own code, cut to 500 characters. Never a row's content.
+  lastError       String?   @map("last_error")
+  lastDurationMs  Int?      @map("last_duration_ms")
+  lastChanged     Int?      @map("last_changed")
+
+  @@map("job_run")
+}

@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler, Response } from 'express';
 import client from 'prom-client';
+import type { Db } from '../db/prisma.js';
+import { JOBS } from '../maintenance.js';
 import { unauthorized } from './errors.js';
 
 /**
@@ -27,7 +29,7 @@ const AUTH_ROUTES = new Set(['/api/auth/login', '/api/auth/refresh']);
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
 /** One registry per app (tests build many). Labels are method, route pattern and status: low cardinality by design. */
-export function createMetrics(token: string | undefined) {
+export function createMetrics(token: string | undefined, db?: Db) {
   const registry = new client.Registry();
   client.collectDefaultMetrics({ register: registry });
   const labelNames = ['method', 'route', 'status'];
@@ -56,6 +58,36 @@ export function createMetrics(token: string | undefined) {
     labelNames: ['route'],
     registers: [registry],
   });
+
+  // Background jobs (T-45), read from `job_run` at scrape time. The API reports them, not the worker: a worker that has died cannot say so.
+  // A job with no row yet is reported as 0 ("never succeeded"), not left out, so "the worker never started" looks stale instead of absent.
+  if (db) {
+    const jobLabels = ['job'];
+    new client.Gauge({
+      name: 'job_last_success_timestamp_seconds',
+      help: 'Unix time of the last successful run of a background job; 0 if it has never succeeded',
+      labelNames: jobLabels,
+      registers: [registry],
+      async collect() {
+        // A database that does not answer must not break the scrape: the series are then left as they were last scraped.
+        const rows = await db.jobRun
+          .findMany({ select: { name: true, lastSuccessAt: true } })
+          .catch(() => null);
+        if (!rows) return;
+        for (const job of JOBS) {
+          const at = rows.find((r) => r.name === job.name)?.lastSuccessAt;
+          this.set({ job: job.name }, at ? at.getTime() / 1000 : 0);
+        }
+      },
+    });
+    const interval = new client.Gauge({
+      name: 'job_interval_seconds',
+      help: 'How often a background job is meant to succeed (from the code, so the alert needs no per-job number)',
+      labelNames: jobLabels,
+      registers: [registry],
+    });
+    for (const job of JOBS) interval.set({ job: job.name }, job.everyMs / 1000);
+  }
 
   const middleware: RequestHandler = (req, res, next) => {
     const stop = duration.startTimer();

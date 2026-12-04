@@ -50,6 +50,8 @@ One row per group of columns that share a class. The test reads the backticked t
 | `api_key.key_hash` | credential | Verify a key (SHA-256 of 256 random bits) | Same | Not erased; a revoked key's hash verifies nothing |
 | `api_key.user_id`, `api_key.prefix`, `api_key.created_at`, `api_key.expires_at`, `api_key.revoked_at`, `api_key.last_used_at` | linked | Whose key, which key, when it was used | Same | Revoked when the owner is deactivated or deleted |
 | `api_key.id`, `api_key.scopes` | none | Row key, what the key may read | Life of the row | n/a |
+| `job_run.name`, `job_run.last_started_at`, `job_run.last_success_at`, `job_run.last_failure_at`, `job_run.last_duration_ms`, `job_run.last_changed` | none | When each background job last ran and how many rows it changed (T-45) | Life of the row (one row per job) | n/a |
+| `job_run.last_error` | none | The error message of our own code, cut to 500 characters. It is a message, never a row's content | Until the next success | n/a |
 | `idempotency_key.user_id`, `idempotency_key.key`, `idempotency_key.request_hash`, `idempotency_key.response`, `idempotency_key.created_at` | linked | A retry is answered, not repeated. `key` is a random client token, `request_hash` a SHA-256 of the request, `response` holds only an id | 24 hours | `purgeExpiredKeys` |
 | `idempotency_key.expires_at` | none | When the row stops counting | 24 hours | `purgeExpiredKeys` |
 | `department.name`, `department.description`, `department.id`, `department.deleted_at` | none | Business structure | Life of the department | n/a |
