@@ -1,3 +1,4 @@
+import type { Notifier } from '../queue.js';
 import { randomUUID } from 'node:crypto';
 import cookieParser from 'cookie-parser';
 import express, { type Express, type RequestHandler, type Response } from 'express';
@@ -26,12 +27,14 @@ export interface AppDeps {
   config: Config;
   logger: Logger;
   db: Db;
+  /** The notification queue (T-45); absent without Redis, and notifications are then inserted inside the review's transaction. */
+  notifier?: Notifier;
 }
 
-export function createApp({ config, logger, db }: AppDeps): Express {
+export function createApp({ config, logger, db, notifier }: AppDeps): Express {
   restartLimiterNumbering();
   const app = express();
-  const metrics = createMetrics(config.METRICS_TOKEN);
+  const metrics = createMetrics(config.METRICS_TOKEN, db, notifier);
   app.use(metrics.middleware);
 
   // Take the client IP from X-Forwarded-For only for as many proxy hops as are configured. The default
@@ -84,7 +87,7 @@ export function createApp({ config, logger, db }: AppDeps): Express {
   api.use(recordBase);
   if (config.DOCS_ENABLED) api.use(docsRoutes());
   api.use('/auth', recordBase, authRoutes(db, config));
-  api.use('/questions', recordBase, questionRoutes(db, config));
+  api.use('/questions', recordBase, questionRoutes(db, config, notifier));
   // One allowance per signed-in user for everything that is not the questions API (which has its own).
   const otherLimit = perUserLimit(config.RATE_LIMIT_OTHER_PER_MIN);
   api.use('/tags', recordBase, tagRoutes(db, config, otherLimit));

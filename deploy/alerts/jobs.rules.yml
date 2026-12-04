@@ -1,0 +1,30 @@
+# Background jobs (T-45). The numbers come from the API's /api/metrics (apps/api/src/http/metrics.ts), computed from the `job_run` table,
+# so the alert still fires when the worker is the thing that died. Prometheus itself is not part of this repository's compose stack:
+# these are the rules to load into whichever one you run. They are unit-tested with promtool (jobs.rules.test.yml; see docs/observability.md).
+groups:
+  - name: background-jobs
+    rules:
+      - alert: BackgroundJobStale
+        # Allowed to miss one run. A job that has never succeeded reports 0, which is "1970", so it fires at once: that is on purpose.
+        expr: time() - job_last_success_timestamp_seconds > 2 * job_interval_seconds
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Background job {{ $labels.job }} has not succeeded for more than two intervals'
+          description: >-
+            Look at the job_run row (last_error, last_failure_at) and at the worker's logs
+            (`docker compose logs worker`). Nothing is lost while it is stale; the tables it cleans just keep growing.
+  - name: notification-queue
+    rules:
+      - alert: NotificationDeadLetterNotEmpty
+        # A job that failed every attempt waits here for a person; nothing replays it. Non-zero for 15 minutes is "nobody looked yet".
+        expr: notification_dead_letter_jobs > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Notification jobs are in the dead-letter queue'
+          description: >-
+            Read them (queue `notifications-dead`: each carries the error and the ids), fix the cause, then add the job again.
+            Do not replay blindly: a poison message loops.

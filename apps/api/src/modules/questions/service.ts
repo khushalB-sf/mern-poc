@@ -12,6 +12,7 @@ import {
   editNeedsReview,
   enforce,
 } from '../../policy/index.js';
+import type { Notifier, NotifyJob } from '../../queue.js';
 import { listHistory, recordAudit } from '../audit/audit.repo.js';
 import { resolveTagIds } from '../tags/tags.js';
 import type { AuthUser } from '../../types/express.js';
@@ -252,8 +253,10 @@ export async function reviewQuestion(
   id: string,
   input: ReviewInput,
   idem?: Idem,
+  notifier?: Notifier,
 ): Promise<{ question: QuestionView; replayed: boolean }> {
-  return db.$transaction(async (tx) => {
+  let toNotify: NotifyJob | undefined;
+  const result = await db.$transaction(async (tx) => {
     // A retry of a review that went through is answered with that review's result, not with "already reviewed" (T-42).
     const stored = idem && (await claimKey(tx, idem));
     if (stored) {
@@ -278,13 +281,15 @@ export async function reviewQuestion(
     });
     // Tell the author (not a reviewer who is deciding their own, which only an admin may do).
     if (current.author.id !== actor.id) {
-      await tx.notification.create({
-        data: {
-          userId: current.author.id,
-          type: input.decision === 'APPROVED' ? 'QUESTION_APPROVED' : 'QUESTION_REJECTED',
-          questionId: id,
-        },
-      });
+      const n: NotifyJob = {
+        userId: current.author.id,
+        type: input.decision === 'APPROVED' ? 'QUESTION_APPROVED' : 'QUESTION_REJECTED',
+        questionId: id,
+      };
+      // Without a queue the row is part of the transaction (decision, audit row and notification commit together or not at all).
+      // With one it is added AFTER the commit, below: a job added here and then rolled back would deliver news of a decision that never happened.
+      if (notifier) toNotify = n;
+      else await tx.notification.create({ data: n });
     }
     await recordAudit(tx, log, {
       type: input.decision === 'APPROVED' ? 'QUESTION_APPROVED' : 'QUESTION_REJECTED',
@@ -296,6 +301,18 @@ export async function reviewQuestion(
     if (idem) await storeResult(tx, idem, { id });
     return { question, replayed: false };
   });
+  // Committed. The cost of the queue is this window: a crash between the commit and the line below loses the notification (T-45,
+  // docs/201). If Redis cannot be reached the row is inserted directly: a review never fails, or loses its notification, because of the queue.
+  if (notifier && toNotify) {
+    try {
+      const { question: decided } = result;
+      await notifier.enqueue(toNotify, `${id}-${decided.updatedAt.getTime()}`);
+    } catch (err) {
+      log.error({ err }, 'notification queue unavailable: inserting the notification directly');
+      await db.notification.create({ data: toNotify });
+    }
+  }
+  return result;
 }
 
 /** Soft delete (admin: any question; author: their own until approved): it vanishes from every list and lookup, its history is kept. */

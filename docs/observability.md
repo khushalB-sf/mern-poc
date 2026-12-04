@@ -121,7 +121,29 @@ requests | where success == false | project timestamp, name, resultCode, operati
 requests | summarize kept = count() by bin(timestamp, 1m)
 ```
 
-## 5. What is not proved
+## 5. Background jobs: did it run, and did it stop? (T-45)
+
+Three jobs clean up what only grows: expired refresh tokens, expired idempotency keys, users deleted more than 30 days ago. They run in the `worker` service (`apps/api/src/worker.ts`), not in the API. Each attempt leaves a row in `job_run`:
+
+```sh
+docker compose exec db psql -U "$POSTGRES_USER" "$POSTGRES_DB" -c \
+  "SELECT name, last_success_at, last_failure_at, last_error, last_duration_ms, last_changed FROM job_run"
+```
+
+The **API** (not the worker: a dead worker cannot report itself) turns the table into two gauges on `/api/metrics`:
+
+| Metric | Meaning |
+|---|---|
+| `job_last_success_timestamp_seconds{job}` | Unix time of the last success; **0** if the job has never succeeded (so "the worker never started" is stale, not absent) |
+| `job_interval_seconds{job}` | How often it should succeed (from `JOBS` in `maintenance.ts`) |
+
+The alert is in `deploy/alerts/jobs.rules.yml`: `time() - job_last_success_timestamp_seconds > 2 * job_interval_seconds` for 5 minutes (one missed run is allowed). **(checked)** with `promtool test rules deploy/alerts/jobs.rules.test.yml` (Prometheus v3.5.0, in Docker): a healthy job, a job that missed one run, a job stopped for 13 h, and a job that never succeeded; also that it is only *pending* before the 5 minutes pass. Changing `2 *` to `20 *`, `>` to `<`, or `for: 5m` to `0m` each makes that test fail. This repository's compose stack has no Prometheus, so nothing here has been seen *firing* in a running one; the rule is tested, not deployed.
+
+**The notification queue** (only with `REDIS_URL`; docs/docker.md) adds two gauges: `notification_queue_waiting_jobs` (waiting, or delayed for a retry) and `notification_dead_letter_jobs` (failed every attempt, waiting for a person). `NotificationDeadLetterNotEmpty` fires when the second is above 0 for 15 minutes; it is in the same rules file and tested the same way (changing `> 0` to `> 5`, or `for: 15m` to `0m`, makes the test fail). Nothing empties the dead-letter queue by itself: a person reads the jobs (each carries the error and the ids), fixes the cause and adds them again.
+
+A job that throws does not stop the others and does not throw into the timer: the error is written to `last_error` (cut to 500 characters) and the log, and `last_success_at` is left alone, so the alert fires.
+
+## 6. What is not proved
 
 - **Azure accepting the payload.** The format is the SDK's own and was captured intact; no workspace was available to confirm ingestion, or that the cheat-sheet queries return what is described. Treat section 4 as correct-by-construction, not as tested, until someone runs it once and notes the date here.
 - **Log sampling is deliberately not built.** One short line per request; sampling logs can drop exactly the line you need. Trace sampling (the volume that costs money) is built and configurable.

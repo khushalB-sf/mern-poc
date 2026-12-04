@@ -1,0 +1,67 @@
+# promtool test rules deploy/alerts/jobs.rules.test.yml   (CI runs it; see .github/workflows/ci.yml)
+rule_files:
+  - jobs.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # Interval is 6 h = 21600 s. Each series' value is "when it last succeeded", as the API reports it.
+      - series: 'job_interval_seconds{job="healthy"}'
+        values: '21600+0x1000'
+      - series: 'job_last_success_timestamp_seconds{job="healthy"}'
+        values: '39600+0x1000' # succeeded 3 h before the moment checked below (t = 14 h = 50400 s)
+
+      - series: 'job_interval_seconds{job="one-missed"}'
+        values: '21600+0x1000'
+      - series: 'job_last_success_timestamp_seconds{job="one-missed"}'
+        values: '14400+0x1000' # 10 h ago: one run missed, still inside "two intervals" (12 h)
+
+      - series: 'job_interval_seconds{job="stopped"}'
+        values: '21600+0x1000'
+      - series: 'job_last_success_timestamp_seconds{job="stopped"}'
+        values: '3600+0x1000' # 13 h ago: more than two intervals
+
+      - series: 'job_interval_seconds{job="never"}'
+        values: '21600+0x1000'
+      - series: 'job_last_success_timestamp_seconds{job="never"}'
+        values: '0+0x1000' # what the API reports for a job with no success on record
+    alert_rule_test:
+      - eval_time: 14h
+        alertname: BackgroundJobStale
+        exp_alerts:
+          - exp_labels: { severity: warning, job: stopped }
+            exp_annotations:
+              summary: 'Background job stopped has not succeeded for more than two intervals'
+              description: "Look at the job_run row (last_error, last_failure_at) and at the worker's logs (`docker compose logs worker`). Nothing is lost while it is stale; the tables it cleans just keep growing."
+          - exp_labels: { severity: warning, job: never }
+            exp_annotations:
+              summary: 'Background job never has not succeeded for more than two intervals'
+              description: "Look at the job_run row (last_error, last_failure_at) and at the worker's logs (`docker compose logs worker`). Nothing is lost while it is stale; the tables it cleans just keep growing."
+      # Past two intervals but short of `for: 5m`: pending, so not firing yet.
+      - eval_time: 12h2m
+        alertname: BackgroundJobStale
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: BackgroundJobStale
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'notification_dead_letter_jobs'
+        values: '0x5 1+0x60' # empty for five minutes, then one dead job that nobody removes
+    alert_rule_test:
+      - eval_time: 10m # pending: not yet 15 minutes
+        alertname: NotificationDeadLetterNotEmpty
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: NotificationDeadLetterNotEmpty
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'Notification jobs are in the dead-letter queue'
+              description: 'Read them (queue `notifications-dead`: each carries the error and the ids), fix the cause, then add the job again. Do not replay blindly: a poison message loops.'
+      - eval_time: 4m # empty queue: nothing
+        alertname: NotificationDeadLetterNotEmpty
+        exp_alerts: []

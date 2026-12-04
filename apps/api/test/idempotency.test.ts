@@ -195,7 +195,7 @@ describe('expiry', () => {
     try {
       await vi.waitFor(async () => expect(await db.idempotencyKey.count()).toBe(0), 5000);
     } finally {
-      clearInterval(timer);
+      await timer.stop();
     }
   });
 });

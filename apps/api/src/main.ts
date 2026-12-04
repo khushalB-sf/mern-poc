@@ -6,7 +6,7 @@ import { createApp } from './http/app.js';
 import { listen } from './http/listen.js';
 import { useRateLimitStore } from './http/rateLimit.js';
 import { redisStoreFactory } from './http/redisStore.js';
-import { startMaintenance } from './maintenance.js';
+import { createNotifier } from './queue.js';
 
 /** The application proper. `server.ts` calls this after the configuration is read and telemetry has started (see telemetry.ts). */
 export function run(config: Config, logger: Logger, telemetry: Telemetry) {
@@ -30,8 +30,10 @@ export function run(config: Config, logger: Logger, telemetry: Telemetry) {
       })
     : undefined;
   if (redis) useRateLimitStore(redis.factory); // before createApp: the limiters pick the store up when created
-  const app = createApp({ config, logger, db });
-  const maintenance = startMaintenance(db, logger);
+  // Notifications go through a queue when there is a Redis to hold it (T-45); the worker process consumes it.
+  const notifier = config.REDIS_URL ? createNotifier(config.REDIS_URL) : undefined;
+  const app = createApp({ config, logger, db, notifier });
+  // The housekeeping jobs (token purge, key purge, anonymiser) run in the worker process, not here (T-45): scaling the API must not multiply them.
   const server = listen(app, config.PORT, () =>
     logger.info({ port: config.PORT }, 'api listening'),
   );
@@ -43,9 +45,9 @@ export function run(config: Config, logger: Logger, telemetry: Telemetry) {
     logger.info({ signal }, 'shutting down');
     // Hard stop if connections refuse to drain.
     setTimeout(() => process.exit(1), 10_000).unref();
-    clearInterval(maintenance);
     server.close(async () => {
       redis?.client.disconnect();
+      await notifier?.close();
       await db.$disconnect();
       await telemetry.shutdown(); // flush the last spans; bounded and never throws (telemetry.ts), inside the 10 s hard stop
       process.exit(0);

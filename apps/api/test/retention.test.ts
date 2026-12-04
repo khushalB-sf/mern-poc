@@ -198,7 +198,7 @@ describe('anonymiseDeletedUsers', () => {
         expect(row.email).toBe(`deleted-${u.id}@anonymised.invalid`);
       }, 5000);
     } finally {
-      clearInterval(timer);
+      await timer.stop();
     }
   });
 });
