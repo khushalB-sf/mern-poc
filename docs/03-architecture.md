@@ -108,7 +108,7 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 |---|---|---|
 | GET / POST | `/admin/users` | list: search `q` (name or email fragment), filters `role`, `active` (`true`/`false`) and `departmentId` (people granted that department), `?deleted=true`, cursor paging (`limit`, `cursor`) / create with an initial password |
 | PATCH / DELETE | `/admin/users/:id` | edit name, email, role, active, password / soft delete (409 `LAST_ADMIN` if it would leave no active admin) |
-| POST | `/admin/users/:id/restore` | restore a deleted user, **inactive** until an admin activates them |
+| POST | `/admin/users/:id/restore` | restore a deleted user, **inactive** until an admin activates them (409 `RESTORE_WINDOW_PASSED` after 30 days, when the account is anonymised) |
 | PUT | `/admin/users/:id/departments` | replace the departments a user may see |
 | GET / POST | `/admin/departments` | list (`?deleted=true`) / create a department |
 | PATCH / DELETE | `/admin/departments/:id` | edit / soft delete (archives technologies only it used) |
@@ -232,7 +232,7 @@ erDiagram
 | Concern | Control |
 |---|---|
 | A01 Broken access control | Visibility in SQL (ADR-005), whose rules are data in one policy module (`src/policy`, generated page `docs/permissions.md`); the order visible → role → state (404 / 403 / 409) is a contract; every route declares an access class and the wrong-department sweep runs over them; guard tests ban reading the caller's role anywhere else; API keys are default-deny |
-| A02 Crypto / secrets | Argon2id; two independent JWT secrets from `.env`; `.env` git-ignored, `.env.example` committed; startup fails if secrets < 32 chars, if the two are equal, or if `COOKIE_SECURE=true` with the committed `dev-only` placeholders. Caveat: the login page's Demo accounts panel puts the demo password in the web bundle when `VITE_SHOW_DEMO_ACCOUNTS=true` (default in compose); local demo only |
+| A02 Crypto / secrets | Argon2id; two independent JWT secrets from `.env`; `.env` git-ignored, `.env.example` committed; startup fails if secrets < 32 chars, if the two are equal, or if `COOKIE_SECURE=true` with the committed `dev-only` placeholders. No default demo password (T-43): seeding with `SEED_ON_START=true` and no `SEED_PASSWORD` is refused, and only the `migrate` job is given it. Caveat: the login page's Demo accounts panel puts the demo password in the web bundle when `VITE_SHOW_DEMO_ACCOUNTS=true` (off by default in compose and in the web Dockerfile; checked on real builds); local demo only |
 | A03 Injection | Only bound parameters (`$queryRaw` tagged templates); `$queryRawUnsafe` banned by lint; Zod on every input |
 | A04 Insecure design | Threat: probing existence via search, ID, counts, errors, duplicates (IMP-01..08) |
 | A05 Misconfiguration | `helmet`, no stack traces in prod errors, `x-powered-by` off, minimal Docker images, non-root user |

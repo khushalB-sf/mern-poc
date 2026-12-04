@@ -26,6 +26,13 @@ try {
     }
   }
   if (!admin || ifEmpty) {
+    // Checked before anything else about the seed: with no password written down there is no default to use (T-43).
+    const password = config.SEED_PASSWORD;
+    if (!password) {
+      throw new Error(
+        'seed: SEED_PASSWORD is not set. Set it (the demo value is in .env.example) or do not seed; use ADMIN_EMAIL and ADMIN_PASSWORD for a real first admin',
+      );
+    }
     if (!(await isEmpty(db))) {
       console.log(
         ifEmpty ? 'seed: database not empty, skipping' : 'seed: database not empty, refusing',
@@ -33,7 +40,7 @@ try {
       process.exitCode = ifEmpty ? 0 : 1;
     } else {
       const t = Date.now();
-      const r = await seed(db, { password: config.SEED_PASSWORD });
+      const r = await seed(db, { password });
       console.log(`seed: ${JSON.stringify(r)} in ${Date.now() - t} ms`);
     }
   }

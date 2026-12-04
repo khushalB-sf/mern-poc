@@ -50,8 +50,10 @@ function DeletedUsers() {
         Deleted users
       </h2>
       <p className="mb-3 mt-1 text-sm text-ink-soft">
-        They cannot sign in, and their questions and history are kept. A restored account comes back
-        switched off: edit it and tick Active when you want them back in.
+        They cannot sign in, and their questions and history are kept. You can restore an account
+        for 30 days after deleting it; after that its name and email are removed (their questions
+        then show &ldquo;Deleted user&rdquo;). A restored account comes back switched off: edit it
+        and tick Active when you want them back in.
       </p>
       {restore.isError && (
         <p role="alert" className="mb-3 text-sm font-medium text-danger">
@@ -329,7 +331,8 @@ export function AdminUsersPage() {
       >
         <p>
           {deleting?.name} will no longer be able to sign in and will disappear from this list.
-          Their questions and history are kept, and you can restore the account later.
+          Their questions and history are kept. You can restore the account for 30 days; after that
+          their name and email are removed.
         </p>
       </ConfirmDialog>
     </Page>

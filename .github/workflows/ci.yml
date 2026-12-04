@@ -66,6 +66,45 @@ jobs:
       - name: Dependency audit (critical)
         run: npm audit --omit=dev --audit-level=critical
 
+  # Both scanners below run as their official container, pinned to a version, so the same command works on a laptop
+  # (docs/201/T-43-security-architecture.md has them). Both also run in the weekly `schedule` run: a new CVE appears in a base
+  # image without any commit here, and only a scheduled run can see it.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history. The default checkout is shallow (one commit), and a secret that was committed and then deleted
+      # in the next commit is invisible to a scan of one commit (shown in the teaching record).
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan (gitleaks, full history)
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 detect --source /repo --redact --no-banner
+
+  images:
+    runs-on: ubuntu-latest
+    env:
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the three images
+        run: |
+          docker build -f apps/api/Dockerfile --target runtime -t qb-api:scan .
+          docker build -f apps/api/Dockerfile --target migrate -t qb-migrate:scan .
+          docker build -f apps/web/Dockerfile -t qb-web:scan .
+      # Report everything HIGH and above that has a fix, then fail only on CRITICAL that has a fix. Same policy as the npm audit
+      # step: a gate that is red all the time teaches people to ignore it, and the Prisma CLI's known highs sit in the migrate image.
+      # --ignore-unfixed: nothing to do about a CVE nobody has patched yet. One cache directory, so the database downloads once.
+      - name: Image scan (Trivy)
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          for image in api migrate web; do
+            scan() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy:/cache" "$TRIVY" image --cache-dir /cache --ignore-unfixed --no-progress "$@" "qb-$image:scan"; }
+            echo "::group::$image: HIGH and CRITICAL with a fix (report)"
+            scan --severity HIGH,CRITICAL --exit-code 0 --table-mode detailed
+            echo "::endgroup::"
+            scan --severity CRITICAL --exit-code 1 --quiet
+          done
+
   e2e:
     runs-on: ubuntu-latest
     needs: checks

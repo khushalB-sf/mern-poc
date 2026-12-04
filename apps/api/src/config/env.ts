@@ -4,6 +4,7 @@ import { z } from 'zod';
 // .env lives at the repo root for local dev; in Docker the variables come from the environment.
 loadDotenv({ path: '../../.env', quiet: true });
 
+/** The demo password printed in the README. It is not a default of anything: it is only ever used when someone writes it down (T-43). */
 export const DEFAULT_SEED_PASSWORD = 'Passw0rd!demo';
 
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -72,7 +73,8 @@ const schema = z.object({
   ADMIN_EMAIL: z.email().max(254).optional(),
   ADMIN_PASSWORD: z.string().min(12, 'must be at least 12 characters').max(200).optional(),
   SEED_ON_START: bool.default(false),
-  SEED_PASSWORD: z.string().min(8).default(DEFAULT_SEED_PASSWORD),
+  // No default (T-43): a default is what a deployment gets by doing nothing. Required, below, when SEED_ON_START is true.
+  SEED_PASSWORD: z.string().min(8).optional(),
 });
 
 export type Config = Omit<z.infer<typeof schema>, 'DOCS_ENABLED'> & { DOCS_ENABLED: boolean };
@@ -107,7 +109,15 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
       'ADMIN_EMAIL and ADMIN_PASSWORD must be set together (ADMIN_PASSWORD is missing or ADMIN_EMAIL is)',
     );
   }
-  // https deployment must not seed demo accounts with the published default password.
+  // Seeding needs a password that someone wrote down. There is nothing to fall back on, so a stale .env (SEED_ON_START=true
+  // from an old copy) stops the migrate job with a message that says what to do, instead of creating accounts with a known password.
+  if (parsed.data.SEED_ON_START && !parsed.data.SEED_PASSWORD) {
+    throw new Error(
+      'SEED_ON_START=true needs SEED_PASSWORD, the password every demo account will share (8+ characters). ' +
+        'Set it in .env (.env.example has the demo value), or set SEED_ON_START=false and use ADMIN_EMAIL and ADMIN_PASSWORD for a real first admin',
+    );
+  }
+  // https deployment must not seed demo accounts with the published password.
   if (
     COOKIE_SECURE &&
     parsed.data.SEED_ON_START &&

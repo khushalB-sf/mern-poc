@@ -366,7 +366,7 @@ Not built. What exists that maps to the concepts: environment-based configuratio
 - **Azure Entra ID / OAuth**: sign-in is the app's own email-and-password with JWT cookies. There is no multi-factor sign-in and no self-service password change or reset (an admin sets passwords).
 - **Next.js path** (Route Handlers, Server Actions, tRPC): not used; this is the Express path.
 - **OpenTelemetry / correlation across services**: not built; there is a single service, a request id and Prometheus metrics.
-- **CI/CD**: a GitHub Actions workflow is written (`.github/workflows/ci.yml`) and each of its commands was run locally, but it has not yet run on GitHub.
+- **CI/CD**: a GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push and pull request and is green on GitHub (T-24 onwards; T-43 added a secret scan and an image scan to it).
 - Things that are real but limited: a relevance-sorted search can repeat or miss a question that is edited while you page (its rank can change), there is no jumping to page N (you step with Previous and Next), and sessions/rate limits are per-process unless `REDIS_URL` is set.
 
 For the 201 path: concurrency (advisory/row locks, edit conflicts), transactions, repository pattern, observability and CI/CD are already started here and are the natural things to deepen.

@@ -4,7 +4,6 @@ x-api-env: &api-env
   DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
   JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-  SEED_PASSWORD: ${SEED_PASSWORD:-Passw0rd!demo}
   # First admin: created once, when there is no active admin.
   ADMIN_EMAIL: ${ADMIN_EMAIL:-}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -39,6 +38,9 @@ services:
     environment:
       <<: *api-env
       SEED_ON_START: ${SEED_ON_START:-false}
+      # Only this job seeds, so only this job is given the password, and there is no default: seeding with it blank is refused
+      # (apps/api/src/config/env.ts). The API never sees it. Demo: write it in .env (.env.example has the demo value).
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
     restart: 'no'
 
   api:

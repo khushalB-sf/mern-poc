@@ -461,4 +461,46 @@ export const TASKS_201: Task201[] = [
     pr: { number: 10, url: `${REPO}/pull/10` },
     record: 'docs/201/T-42-idempotency-keys.md',
   },
+  {
+    ticket: 'UNT-T56804',
+    id: 'T-43',
+    title:
+      'Security architecture: where the edges are, what scans for the next problem, where personal data lives (201 2.6, 3.6)',
+    modules: ['2.6', '3.6'],
+    did: [
+      'Wrote a STRIDE threat model over eight trust boundaries into the security review. Every mitigation names a file or a test, and a test fails if a named path does not exist.',
+      'Put secret scanning (the whole git history), an image scan of the three images and Dependabot into the pipeline. The first image scan was red on all three images, for reasons that were not in our lockfile, so npm was removed from two images and the web image takes the Alpine fixes.',
+      'Classified every database column, and what leaves the database, with a retention and an erasure. A test fails when the schema and the document disagree.',
+      'A deleted user can be restored for 30 days and is then anonymised in place; the audit trail now records ids, not emails or names.',
+      'Removed the published demo password as a default from the config, compose and the web image: seeding without writing a password down is refused.',
+    ],
+    decisions: [
+      {
+        choice: 'Run both scanners as pinned containers, and fail only on a fixable CRITICAL.',
+        why: 'The same command then works on a laptop and in CI, with no extra action to trust. A gate that is red for ever (every HIGH) teaches people to ignore it; HIGH is reported, not gating.',
+      },
+      {
+        choice: 'Put less in the audit trail instead of weakening it.',
+        why: "The trail cannot be edited, so anything personal written into it could never be removed. New events carry ids; the user row, which can be anonymised, holds the email and name. Old rows were not rewritten: that is the owner's decision.",
+      },
+      {
+        choice: 'No default demo password, instead of a different default.',
+        why: 'A default is what a deployment gets by doing nothing. With none, a forgotten setting is a refusal with a message that says what to set, not an open door.',
+      },
+      {
+        choice: 'Keep both 201 rows at Partly.',
+        why: 'The questions that define the modules also ask about a secret manager with rotation and about defence in depth down to the database. Neither is built here.',
+      },
+    ],
+    before: [
+      'A list of attacks that were tried, but no map of the edges and nothing scanning for the next one.',
+      'Soft-deleted users kept their email for ever, and the demo password was the default of a stack started with nothing configured.',
+    ],
+    after: [
+      'A checked threat model, three scans in CI (all green on the first GitHub run) and a classification that a test keeps true.',
+      'Personal data has a lifetime, and the demo password has to be written down on purpose.',
+    ],
+    pr: { number: 12, url: `${REPO}/pull/12` },
+    record: 'docs/201/T-43-security-architecture.md',
+  },
 ];
