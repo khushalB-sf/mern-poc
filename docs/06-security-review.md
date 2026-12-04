@@ -159,7 +159,7 @@ Considered, not applicable: T (keys are read-only).
 |---|---|---|---|
 | S, E | **The published demo password is the default** of a stack that was started with nothing configured | Today it is the compose default and only an https plus seeding combination is refused (`compose.yaml`, `apps/api/src/config/env.ts`; `security.auth.test.ts` A7) | Open (T-43 subtask 4) |
 | S | Dev-only JWT secrets reach a real deployment | The API refuses them when `COOKIE_SECURE=true` (`security.auth.test.ts` A7) | Mitigated for https; Accepted over http (local) |
-| I | A secret committed to git | `.env` is ignored and history was scanned once by hand; nothing scans on each push | Open (T-43 subtask 2) |
+| I | A secret committed to git | `.env` is ignored; gitleaks scans the **whole history** on every push, pull request and weekly (`.github/workflows/ci.yml`, job `secrets`); clean on this repo, red on a planted token | Mitigated in the workflow; not yet run on GitHub |
 | I | Secrets are visible in `docker inspect` and the process environment | Compose passes them as environment variables | Accepted for this scope; a real deployment uses its platform's secret store |
 | T | The migration tooling's vulnerabilities reach the serving image | Migrations run from a separate `migrate` image; the runtime image has no Prisma CLI (`apps/api/Dockerfile`) | Mitigated |
 | E | No admin left after two admins act at once | Active admins locked and counted in the transaction (`security.auth.test.ts` A8) | Mitigated |
@@ -170,9 +170,9 @@ Considered, not applicable: R, D.
 
 | | Threat | Mitigation (evidence) | Status |
 |---|---|---|---|
-| T | A malicious or vulnerable dependency | Exact versions and a lockfile; `npm audit` fails the build on critical (`.github/workflows/ci.yml`) | Partly: the four known highs in the Prisma CLI's tooling are accepted; Dependabot is not set up (T-43 subtask 2) |
-| T | A vulnerable OS package in a base image | Nothing looks at the images | Open (T-43 subtask 2) |
-| I | A committed secret reaches the repository | Nothing scans history on each push | Open (T-43 subtask 2) |
+| T | A malicious or vulnerable dependency | Exact versions and a lockfile; `npm audit` fails the build on critical (`.github/workflows/ci.yml`); Dependabot opens weekly update pull requests to `dev` for npm, Actions and base images (`.github/dependabot.yml`) | Partly: the known highs in the Prisma tooling (`effect`, `deepmerge-ts`, `mysql2`) are accepted and reported on every run; Dependabot has not opened one yet |
+| T | A vulnerable package in a base image | Trivy scans the three images and fails on a fixable CRITICAL (`.github/workflows/ci.yml`, job `images`). First scan found two: npm's bundled `cross-spawn` in the node image (npm removed from the runtime and migrate images, `apps/api/Dockerfile`) and `brotli-libs` in the nginx image (`apk upgrade`, `apps/web/Dockerfile`) | Mitigated in the workflow, three images clean at CRITICAL; not yet run on GitHub |
+| I | A committed secret reaches the repository | See B7: the same `secrets` job | Mitigated in the workflow; not yet run on GitHub |
 | E | A compromised workflow step reaches the repository | `permissions: contents: read`; first-party actions only, pinned by tag (`ci.yml`) | Partly: tags can move; pinning by commit and signing images are not done |
 | R | Which commit built this image | Not recorded: no SBOM, no provenance | Open (no ticket) |
 
@@ -180,7 +180,7 @@ Considered, not applicable: S, D.
 
 ### The residual risks, ranked
 
-The rows above that are not *Mitigated*, in the order I would fix them: (1) the demo-password default and the secret-scanning gap, because both are one forgotten setting away from a breach (T-43 subtasks 2 and 4); (2) unencrypted backups holding every hash and personal field (B3); (3) one super-role admin and an API database role that can change the schema (loopholes 1 and 6 below); (4) image scanning and Dependabot (T-43 subtask 2); (5) supply-chain provenance and pinned action commits (B8).
+The rows above that are not *Mitigated*, in the order I would fix them: (1) the demo-password default, which is one forgotten setting away from a breach (T-43 subtask 4); (2) unencrypted backups holding every hash and personal field (B3); (3) one super-role admin and an API database role that can change the schema (loopholes 1 and 6 below); (4) HIGH findings that are reported but do not fail the build (six Debian packages and three Prisma-tooling packages in the API image today); (5) supply-chain provenance and pinned action commits (B8).
 
 ## Result in one table
 
@@ -245,7 +245,7 @@ Status key: **Done** = built and covered by a test; **Open** = not done. Where a
 8. **Container supply chain (Low).** `prisma` (CLI) is a runtime dependency only to run migrations. Better: run migrations from a separate build stage so the CLI and its vulnerable transitive packages are not in the runtime image.
    **Status: Done.** Migrations run in a separate `migrate` image target; the built API image was inspected and has no Prisma CLI. The four high advisories that remain in `npm audit` are in the CLI's tooling.**
 9. **CI (Low).** No pipeline yet. Better: run `npm test`, `npm audit --omit=dev`, lint and a secret scan on every push (the suites here run in about 40 seconds).
-   **Status: Written, not yet run on GitHub.** `.github/workflows/ci.yml` runs lint, type-check, formatting, tests, builds, `npm audit` (fails on critical) and the E2E job; each step was run locally.**
+   **Status: Done, and green on GitHub** (T-24; its first run failed only on the dependency audit, fixed in T-28; the pull requests since then ran green). T-43 added a secret scan over the whole history (gitleaks), an image scan of the three images (Trivy) and Dependabot. Those three were run locally in their containers and the workflow passes `actionlint`; **they have not yet run on GitHub**, because that needs a push.
 
 ## Test inventory and coverage
 

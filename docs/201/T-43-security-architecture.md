@@ -94,3 +94,19 @@ Read from the code before deciding anything:
 - **MFA for admins, a second approver, breached-password checks**: built and removed earlier at the owner's request (`06-security-review.md`); not reopened here.
 - **Row-level security, a least-privilege database role**: still the spike in `docs/spikes/rls.md`.
 - **Running the new CI jobs on GitHub**: needs a push, which was not asked for. Each tool is run locally in its container, and the workflow is checked with `actionlint`; the status in the docs says exactly that.
+
+## What changed from the plan while building (read this before the results)
+
+- **Subtask 2: the first image scan was red, for real.** The plan was "add the scanner and gate on CRITICAL". Run on the images as they were, the gate **failed on all three** (`api` 1 CRITICAL and 38 HIGH, `migrate` the same, `web` 1 CRITICAL and 70 HIGH). None of it was in our `package-lock.json`:
+  - The CRITICAL in the Node images (`cross-spawn` 7.0.6) is **inside npm itself**, in `/usr/local/lib/node_modules/npm` of the `node:22-bookworm-slim` base. Our lockfile has 7.1.2. So are `tar`, `pacote`, `sigstore`, `brace-expansion`, `picomatch` and `ip-address`. Neither the runtime image (`node dist/server.js`) nor the migrate image (a shell script that calls the Prisma binary) ever runs npm, so the fix is to **delete npm from those two images**, not to write a CVE ignore list. 39 findings became 9 per image.
+  - The CRITICAL in the web image (`brotli-libs`) and the other 70 are Alpine OS packages in `nginxinc/nginx-unprivileged:1.29-alpine`. A fresh `--pull` did not help (the upstream tag had not been rebuilt), so the Dockerfile now runs `apk upgrade` as root for one line and returns to uid 101. 71 findings became 0.
+  - What remains (9 per Node image) is six Debian packages and `effect`, `deepmerge-ts`, `mysql2` from the Prisma tooling: all HIGH, so **reported, not gating**, the same policy as the npm audit step.
+- **No gitleaks allow-list was needed.** I expected the placeholders in `.env.example` and the test canaries to trip it. They do not (the default rules look for key shapes and entropy, not the word "password"). One less file to maintain.
+- **Two things only a real run showed.** (1) A scan of a shallow clone says "1 commit scanned, no leaks" for a repository that has a leaked token one commit back; that is why the job has `fetch-depth: 0`. (2) Trivy's default report is a wall of "0 vulnerabilities" rows (one per `package.json`); `--table-mode detailed` prints only what is wrong.
+
+## Results (filled in as each subtask lands)
+
+| # | Zoho subtask | What it now does | Proof |
+|---|---|---|---|
+| 1 | STRIDE threat model with trust boundaries | Eight boundaries, a mermaid diagram, a STRIDE table per boundary where each mitigation names a file or test; the open ones are ranked | `apps/api/test/security.docs.test.ts`; two mutations (a cited path renamed, a boundary section deleted) each red for the reason they were made |
+| 2 | CI: Trivy, gitleaks, Dependabot | Three jobs in `ci.yml` (`secrets`, `images`; Dependabot is a config file); both scanners run as pinned containers; secret scan over the full history; image gate fails on a fixable CRITICAL and reports HIGH; the weekly scheduled run catches a CVE that appears with no commit | **Run locally, not on GitHub** (that needs a push). gitleaks 8.30.1: this repo, 112 commits, exit 0; a scratch clone with a token committed and removed: exit 1 (full history) and exit 0 (shallow). Trivy 0.77.0: gate exit 1 before the fixes, exit 0 on all three images after. `actionlint` exit 0 on the workflow and exit 1 on a copy with a broken `needs`. `dependabot.yml` valid against the SchemaStore schema, and a bad `interval` is rejected. The slimmed images were run: the migrate image applied all 14 migrations to a throwaway Postgres, the runtime image answered `/api/health/ready` with 200, the web image served the CSP headers as uid 101 |
