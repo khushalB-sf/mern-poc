@@ -559,7 +559,7 @@ export const DECISION_AREAS: DecisionArea[] = [
       {
         title: 'A continuous-integration workflow',
         chosen:
-          'A GitHub Actions workflow (an automatic pipeline) runs lint, type-check, formatting, both test suites, builds, a dependency audit and the browser tests. It has been checked command by command locally but has not run on GitHub yet.',
+          'A GitHub Actions workflow (an automatic pipeline) runs lint, type-check, formatting, both test suites, builds, a dependency audit and the browser tests. It runs on every push and pull request and is green on GitHub; since T-43 it also scans the git history for secrets and the three container images for known vulnerabilities.',
         why: 'The checks should run on every change without anyone remembering to.',
         instead: 'Running checks by hand.',
         cost: 'Not yet proven in the hosted environment.',

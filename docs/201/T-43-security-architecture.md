@@ -134,7 +134,7 @@ Read from the code before deciding anything:
 
 - **Existing audit rows were not rewritten.** Rows from before this ticket may hold emails. That needs a decision (the append-only trigger is the property the audit trail exists for). `docs/data-classification.md`, "Open decisions", item 1.
 - **The access log still records search text and IP addresses.** T-39's decision, kept; flagged as item 2.
-- **The new CI jobs have not run on GitHub.** Running them needs a push. Each tool ran in its container locally, the workflow passes `actionlint`, and the Dependabot file validates against its published schema. The first real run may still surprise us (a registry rate limit on the vulnerability database is the likeliest, which is why the scan shares one cache directory).
+- **The new CI jobs ran on GitHub only after the push.** Before it, each tool had run in its container locally and the workflow passed `actionlint`. The first real run (PR #12) was green; see "First-push checklist" below for what it showed and the one thing it could not (Dependabot).
 - **HIGH findings are reported, not gating** (six Debian packages and three Prisma-tooling packages in the API image). Failing on HIGH would be red for ever until the base image catches up.
 - **The 201 tasks page entry for T-43** waits for a pull request (its test requires a real PR URL), exactly as T-42's did.
 - **Rows 2.6 and 3.6 on the 201 page stay "Partly".** I first marked them Built, then read the questions that define the two modules (`apps/api/src/seed/learning201.questions.ts`). 2.6 asks where secrets live and how one is rotated (a secret manager with a managed identity): this repo keeps them in `.env` and compose environment variables, which the threat model accepts for local use. 3.6 asks for defence in depth down to the database (authorisation "in the service, in the query and in the database"): the database layer is a spike (`docs/spikes/rls.md`). The page's own rule is Built only when every topic is covered, so 2.6 points at T-47 (Azure identity and secrets) and 3.6 at T-52 (the Stage 3 design ticket); the owner may re-home them.
@@ -143,7 +143,9 @@ Read from the code before deciding anything:
 
 1. **gitleaks**: its log must say **more than one commit** was scanned. That is the in-CI proof that `fetch-depth: 0` worked. It was only run on Docker Desktop, with the repository mounted read-only.
 2. **Trivy**: the vulnerability-database download can be rate-limited on GitHub runners; the shared cache directory reduces it to one download per job, but only a real run shows it. Also confirm the Docker socket mount works on `ubuntu-latest`.
-3. **Dependabot**: a schema-valid file does not prove it finds the `apps/api` and `apps/web` manifests under the root npm workspace. Check the repository's Dependabot tab after the push, and that its first pull requests target `dev`.
+3. **Dependabot**: a schema-valid file does not prove it finds the `apps/api` and `apps/web` manifests under the root npm workspace. **It also only reads its configuration from the default branch (`main`), and `.github/dependabot.yml` is on this branch only**, so it stays inactive until `dev` is merged into `main`. After that, check the repository's Dependabot tab and that its first pull requests target `dev`.
+
+**What the first GitHub run showed (PR #12, run 47286340025):** `checks`, `e2e`, `images` and `secrets` all passed. gitleaks scanned 118 commits (so `fetch-depth: 0` worked) and found nothing. Trivy downloaded its vulnerability database once, hit no rate limit, and reported the same counts as the local run (6 and 3 HIGH, 0 CRITICAL).
 4. **The `images` job's build time** (three image builds): if it is slow, build `api` and `migrate` in one `docker build` invocation sharing layers.
 
 ## How to verify it yourself
