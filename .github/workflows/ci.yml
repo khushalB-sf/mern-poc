@@ -35,6 +35,13 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U qb -d qb"
           --health-interval 3s --health-timeout 3s --health-retries 20
+      # The notification queue tests (T-45) need a real Redis: BullMQ runs Lua scripts that the in-memory fake cannot.
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +64,9 @@ jobs:
           BASE_REF="origin/$BASE_BRANCH" npm run migration-check -w @qb/api
       - name: Alert rules (promtool)
         run: docker run --rm -v "$PWD/deploy/alerts:/r" --entrypoint promtool prom/prometheus:v3.5.0 test rules /r/jobs.rules.test.yml
-      - name: API tests (real Postgres)
+      - name: API tests (real Postgres and Redis)
+        env:
+          REDIS_TEST_URL: redis://localhost:6379
         run: npm test -w @qb/api
       - name: Web tests
         run: npm test -w @qb/web

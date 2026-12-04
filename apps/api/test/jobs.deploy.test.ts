@@ -26,3 +26,19 @@ describe('compose: the worker service', () => {
     expect(worker).toContain('service_completed_successfully');
   });
 });
+
+const redis = /^ {2}redis:\n([\s\S]*?)(?=^ {2}\S)/m.exec(compose)?.[1] ?? '';
+
+describe('compose: the optional Redis for the notification queue (T-45)', () => {
+  it('is found, and is off unless the `queue` profile is asked for', () => {
+    expect(redis).toContain('image: redis:');
+    expect(redis).toContain("profiles: ['queue']");
+  });
+  it('publishes no port: only the api and the worker reach it', () => {
+    expect(redis).not.toMatch(/ports:/);
+  });
+  it('the worker and the api both take REDIS_URL, blank by default (so the queue is opt-in)', () => {
+    expect(worker).toContain('REDIS_URL: ${REDIS_URL:-}');
+    expect(compose).toMatch(/^ {6}REDIS_URL: \$\{REDIS_URL:-\}$/m);
+  });
+});

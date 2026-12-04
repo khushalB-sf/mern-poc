@@ -3,6 +3,7 @@ import type { Request, RequestHandler, Response } from 'express';
 import client from 'prom-client';
 import type { Db } from '../db/prisma.js';
 import { JOBS } from '../maintenance.js';
+import type { Notifier } from '../queue.js';
 import { unauthorized } from './errors.js';
 
 /**
@@ -29,7 +30,7 @@ const AUTH_ROUTES = new Set(['/api/auth/login', '/api/auth/refresh']);
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
 /** One registry per app (tests build many). Labels are method, route pattern and status: low cardinality by design. */
-export function createMetrics(token: string | undefined, db?: Db) {
+export function createMetrics(token: string | undefined, db?: Db, notifier?: Notifier) {
   const registry = new client.Registry();
   client.collectDefaultMetrics({ register: registry });
   const labelNames = ['method', 'route', 'status'];
@@ -87,6 +88,28 @@ export function createMetrics(token: string | undefined, db?: Db) {
       registers: [registry],
     });
     for (const job of JOBS) interval.set({ job: job.name }, job.everyMs / 1000);
+  }
+
+  // The notification queue (T-45). A dead-letter queue nobody looks at is a bin: this is the number to alert on (non-zero for a while).
+  if (notifier) {
+    new client.Gauge({
+      name: 'notification_queue_waiting_jobs',
+      help: 'Notification jobs waiting or delayed for a retry',
+      registers: [registry],
+      async collect() {
+        const c = await notifier.counts().catch(() => null);
+        if (c) this.set(c.waiting);
+      },
+    });
+    new client.Gauge({
+      name: 'notification_dead_letter_jobs',
+      help: 'Notification jobs that failed every attempt and wait for a person (the dead-letter queue)',
+      registers: [registry],
+      async collect() {
+        const c = await notifier.counts().catch(() => null);
+        if (c) this.set(c.dead);
+      },
+    });
   }
 
   const middleware: RequestHandler = (req, res, next) => {

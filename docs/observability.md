@@ -139,6 +139,8 @@ The **API** (not the worker: a dead worker cannot report itself) turns the table
 
 The alert is in `deploy/alerts/jobs.rules.yml`: `time() - job_last_success_timestamp_seconds > 2 * job_interval_seconds` for 5 minutes (one missed run is allowed). **(checked)** with `promtool test rules deploy/alerts/jobs.rules.test.yml` (Prometheus v3.5.0, in Docker): a healthy job, a job that missed one run, a job stopped for 13 h, and a job that never succeeded; also that it is only *pending* before the 5 minutes pass. Changing `2 *` to `20 *`, `>` to `<`, or `for: 5m` to `0m` each makes that test fail. This repository's compose stack has no Prometheus, so nothing here has been seen *firing* in a running one; the rule is tested, not deployed.
 
+**The notification queue** (only with `REDIS_URL`; docs/docker.md) adds two gauges: `notification_queue_waiting_jobs` (waiting, or delayed for a retry) and `notification_dead_letter_jobs` (failed every attempt, waiting for a person). `NotificationDeadLetterNotEmpty` fires when the second is above 0 for 15 minutes; it is in the same rules file and tested the same way (changing `> 0` to `> 5`, or `for: 15m` to `0m`, makes the test fail). Nothing empties the dead-letter queue by itself: a person reads the jobs (each carries the error and the ids), fixes the cause and adds them again.
+
 A job that throws does not stop the others and does not throw into the timer: the error is written to `last_error` (cut to 500 characters) and the log, and `last_success_at` is left alone, so the alert fires.
 
 ## 6. What is not proved

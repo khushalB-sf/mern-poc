@@ -2,6 +2,7 @@ import pino from 'pino';
 import { loadConfig } from './config/env.js';
 import { createDb } from './db/prisma.js';
 import { startMaintenance } from './maintenance.js';
+import { startNotificationWorker } from './queue.js';
 
 /**
  * The background worker (T-45): the housekeeping jobs, in their own process, from the same image as the API (see compose.yaml: `worker`).
@@ -18,7 +19,10 @@ const db = createDb(config.DATABASE_URL, {
 });
 
 const maintenance = startMaintenance(db, logger);
-logger.info('worker started');
+const notifications = config.REDIS_URL
+  ? startNotificationWorker(config.REDIS_URL, db, logger)
+  : undefined;
+logger.info({ notificationQueue: Boolean(notifications) }, 'worker started');
 
 let shuttingDown = false;
 function shutdown(signal: string) {
@@ -29,6 +33,7 @@ function shutdown(signal: string) {
   // Wait for a run in progress (a purge is cut off by nothing), then close the database.
   void maintenance
     .stop()
+    .then(() => notifications?.close())
     .then(() => db.$disconnect())
     .then(() => process.exit(0));
 }

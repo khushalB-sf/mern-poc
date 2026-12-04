@@ -46,3 +46,22 @@ tests:
       - eval_time: 1h
         alertname: BackgroundJobStale
         exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'notification_dead_letter_jobs'
+        values: '0x5 1+0x60' # empty for five minutes, then one dead job that nobody removes
+    alert_rule_test:
+      - eval_time: 10m # pending: not yet 15 minutes
+        alertname: NotificationDeadLetterNotEmpty
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: NotificationDeadLetterNotEmpty
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'Notification jobs are in the dead-letter queue'
+              description: 'Read them (queue `notifications-dead`: each carries the error and the ids), fix the cause, then add the job again. Do not replay blindly: a poison message loops.'
+      - eval_time: 4m # empty queue: nothing
+        alertname: NotificationDeadLetterNotEmpty
+        exp_alerts: []

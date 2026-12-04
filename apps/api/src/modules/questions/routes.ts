@@ -1,3 +1,4 @@
+import type { Notifier } from '../../queue.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
@@ -94,7 +95,7 @@ export const reviewSchema = z
     path: ['note'],
   });
 
-export function questionRoutes(db: Db, config: Config) {
+export function questionRoutes(db: Db, config: Config, notifier?: Notifier) {
   const router = Router();
   router.use(requireAuth(db, config));
   router.use(perUserLimit(config.RATE_LIMIT_API_PER_MIN));
@@ -162,6 +163,7 @@ export function questionRoutes(db: Db, config: Config) {
         id,
         req.body as ReviewInput,
         idemFrom(req, `POST /questions/${id}/review`),
+        notifier,
       );
       if (replayed) res.set('Idempotent-Replayed', 'true');
       res.json({ question });
