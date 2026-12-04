@@ -6,7 +6,6 @@ import { createApp } from './http/app.js';
 import { listen } from './http/listen.js';
 import { useRateLimitStore } from './http/rateLimit.js';
 import { redisStoreFactory } from './http/redisStore.js';
-import { startMaintenance } from './maintenance.js';
 
 /** The application proper. `server.ts` calls this after the configuration is read and telemetry has started (see telemetry.ts). */
 export function run(config: Config, logger: Logger, telemetry: Telemetry) {
@@ -31,7 +30,7 @@ export function run(config: Config, logger: Logger, telemetry: Telemetry) {
     : undefined;
   if (redis) useRateLimitStore(redis.factory); // before createApp: the limiters pick the store up when created
   const app = createApp({ config, logger, db });
-  const maintenance = startMaintenance(db, logger);
+  // The housekeeping jobs (token purge, key purge, anonymiser) run in the worker process, not here (T-45): scaling the API must not multiply them.
   const server = listen(app, config.PORT, () =>
     logger.info({ port: config.PORT }, 'api listening'),
   );
@@ -43,7 +42,6 @@ export function run(config: Config, logger: Logger, telemetry: Telemetry) {
     logger.info({ signal }, 'shutting down');
     // Hard stop if connections refuse to drain.
     setTimeout(() => process.exit(1), 10_000).unref();
-    clearInterval(maintenance);
     server.close(async () => {
       redis?.client.disconnect();
       await db.$disconnect();

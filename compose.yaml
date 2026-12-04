@@ -92,6 +92,25 @@ services:
       retries: 10
       start_period: 10s
 
+  # Background jobs (T-45): the same image as `api` with another entry point (a fourth image would be a fourth thing to scan).
+  # `entrypoint`, not `command`: the image's ENTRYPOINT is fixed, and `command` would only append arguments to it. It serves no HTTP.
+  # Safe to scale (`--scale worker=2`): each job takes a Postgres advisory lock, so two workers never run the same job together.
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    entrypoint: ['node', 'dist/worker.js']
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-env
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
+      DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-2000}
+    stop_grace_period: 15s
+
   web:
     build:
       context: .
