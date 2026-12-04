@@ -503,4 +503,45 @@ export const TASKS_201: Task201[] = [
     pr: { number: 12, url: `${REPO}/pull/12` },
     record: 'docs/201/T-43-security-architecture.md',
   },
+  {
+    ticket: 'UNT-T56805',
+    id: 'T-45',
+    title:
+      'Background and scheduled work: one runner per job, a worker service, a notification queue (201 2.8, 2.9)',
+    modules: ['2.8', '2.9'],
+    did: [
+      'Moved the three housekeeping jobs out of the API process into a worker service built from the same image. A Postgres advisory lock held by a transaction lets one instance run a job at a time, however many replicas there are.',
+      'A job_run table records each run. A 60 second tick asks whether a job is due, so a worker that was down runs an overdue job once, missed ticks become one run, and stop() waits for a run in progress.',
+      'The API reports the last success of each job on /api/metrics; an alert fires when a job is more than two intervals late, and the rule is unit-tested with promtool.',
+      'With REDIS_URL set, the review notification goes on a BullMQ queue after the review commits: five attempts with backoff, an idempotent consumer, a dead-letter queue with a gauge and an alert. If Redis is down the API inserts the row directly.',
+    ],
+    decisions: [
+      {
+        choice: 'A lock plus a job_run row, not the lock alone.',
+        why: 'The lock only stops two runs at the same moment. "Once per tick" also needs a record of when the job last succeeded, checked again under the lock.',
+      },
+      {
+        choice: 'Enqueue after the review commits, and accept the crash window.',
+        why: 'A job added inside the transaction would survive a rollback. The cost is that a crash between commit and enqueue loses a notification; a transactional outbox would close that and is named as the alternative.',
+      },
+      {
+        choice: 'Queue only when REDIS_URL is set.',
+        why: 'Redis stays optional. Without it the notification is inserted in the review transaction exactly as before, so nothing changes for a deployment that has no Redis.',
+      },
+      {
+        choice: 'The API reports job health, not the worker.',
+        why: 'A worker that has died cannot say so. The API reads job_run at scrape time, and a job that never ran shows as 0 so it looks stale, not absent.',
+      },
+    ],
+    before: [
+      'The token purge ran in setInterval in every API process, so two replicas ran it twice, and nothing noticed if it stopped.',
+      'The notification was written inside the review request, with no retry and nowhere for a failure to go.',
+    ],
+    after: [
+      'One runner per job, a record and a metric of when it last succeeded, and a tested alert when it is late.',
+      'An optional queue with retries and a dead-letter queue that raises an alert.',
+    ],
+    pr: { number: 13, url: `${REPO}/pull/13` },
+    record: 'docs/201/T-45-background-and-scheduled-work.md',
+  },
 ];
