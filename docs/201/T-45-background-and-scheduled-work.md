@@ -142,6 +142,7 @@ Everything below was run on this machine (macOS, Docker Desktop, Postgres 17 and
 10. **`promtool`'s `time()` starts at 0.** A "never succeeded" gauge of 0 looks fine for the first 12 simulated hours and fires after; in production `time()` is about 1.8 billion, so it fires at once. The test evaluates at 13 h to model what production does at once.
 11. **Tools differ by shell.** BSD `sed -i` needs an empty suffix argument; zsh does not split a variable into words, so `P="docker run ..."; $P ...` fails. Use a function.
 12. **`npm run dev` no longer runs the jobs.** Anyone running the API alone must also run `npm run dev:worker -w @qb/api`, or tokens and idempotency keys are never purged. (docs/docker.md says so.)
+13. **A new table must also go on the database diagram.** `apps/web/test/er.diagram.test.tsx` reads `schema.prisma` and fails when the How-it-works diagram lacks a table. I added `job_run` and ran only two web test files locally, so the first GitHub run of the web tests was red on it (the API tests, promtool and image jobs were green). Fixed in `ErDiagram.tsx`; the rule is: after a schema change, run the whole web suite too, not only the files you expect to be affected. The position of the new box on the page was not looked at in a browser.
 
 ## How to verify
 

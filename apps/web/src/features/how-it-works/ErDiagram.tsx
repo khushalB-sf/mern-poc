@@ -182,6 +182,21 @@ export const ENTITIES: Entity[] = [
     ],
   },
   {
+    name: 'job_run',
+    group: 'system',
+    x: 600,
+    y: 690,
+    fields: [
+      { name: 'name', kind: 'pk' },
+      { name: 'last_started_at' },
+      { name: 'last_success_at' },
+      { name: 'last_failure_at' },
+      { name: 'last_error' },
+      { name: 'last_duration_ms' },
+      { name: 'last_changed' },
+    ],
+  },
+  {
     name: 'tag_category',
     group: 'content',
     x: 880,
