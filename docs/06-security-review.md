@@ -88,7 +88,7 @@ Spoofing, **T**ampering, **R**epudiation, **I**nformation disclosure, **D**enial
 | I | Learning that a restricted question exists | A question you may not see answers exactly like one that does not exist (`security.access.test.ts` B3) | Mitigated |
 | I | Browser or proxy caches per-user JSON | `Cache-Control: no-store` on `/api` (`apps/api/test/security.http.test.ts` D1; `apps/web/nginx.conf`) | Mitigated |
 | I | Stack traces, SQL or versions in errors and headers | Generic 500, helmet, no `X-Powered-By`, `server_tokens off` (`security.http.test.ts` D2, D4) | Mitigated |
-| I | The demo password shipped in the web bundle | Built only with the demo panel on | Open (T-43 subtask 4) |
+| I | The demo password shipped in the web bundle | Only built in when `VITE_SHOW_DEMO_ACCOUNTS=true`, which is off by default in compose and in `apps/web/Dockerfile`; checked on real builds (literal present with the flag on, absent with it off) and by `apps/api/test/deploy.defaults.test.ts`. The demo account **emails** are in every bundle: the How-it-works page lists them | Mitigated for the password; Accepted for the emails (they name accounts that exist only if someone seeded) |
 | D | A flood of requests, a huge body, an expensive search | Per-user and per-IP limits, `client_max_body_size 200k`, `statement_timeout` (`apps/api/test/ratelimit.test.ts`; `apps/api/test/timeouts.test.ts`; `apps/web/nginx.conf`) | Partly: limits are per process unless Redis is set, and nginx has no `limit_req` (loophole 5) |
 | D | A flood of questions buries the reviewers | Duplicate check only | Open: no per-author quota (loophole 3) |
 | E | Reading or doing what the role does not allow | One policy module, an admin-route sweep over the whole manifest, a wrong-department sweep (`apps/api/src/policy/index.ts`; `apps/api/test/policy.matrix.test.ts`; `security.access.test.ts` B1, B2) | Mitigated |
@@ -157,7 +157,7 @@ Considered, not applicable: T (keys are read-only).
 
 | | Threat | Mitigation (evidence) | Status |
 |---|---|---|---|
-| S, E | **The published demo password is the default** of a stack that was started with nothing configured | Today it is the compose default and only an https plus seeding combination is refused (`compose.yaml`, `apps/api/src/config/env.ts`; `security.auth.test.ts` A7) | Open (T-43 subtask 4) |
+| S, E | The published demo password used to be the default of a stack started with nothing configured | There is no default now: `SEED_ON_START=true` without a `SEED_PASSWORD` is refused (the `migrate` job exits 1 and the API never starts), only the `migrate` job is given the password, and https plus the published value is still refused (`compose.yaml`, `apps/api/src/config/env.ts`, `apps/api/src/seed/run.ts`; `security.auth.test.ts` A7; `apps/api/test/deploy.defaults.test.ts`; run on the real migrate image: exit 1 and 0 users, then 11 users once a password is written down) | Mitigated. Residual: someone who copies `.env.example` to a real deployment has written the published password down themselves; no check can tell that from a choice. `.env.example` now says DEMO ONLY |
 | S | Dev-only JWT secrets reach a real deployment | The API refuses them when `COOKIE_SECURE=true` (`security.auth.test.ts` A7) | Mitigated for https; Accepted over http (local) |
 | I | A secret committed to git | `.env` is ignored; gitleaks scans the **whole history** on every push, pull request and weekly (`.github/workflows/ci.yml`, job `secrets`); clean on this repo, red on a planted token | Mitigated in the workflow; not yet run on GitHub |
 | I | Secrets are visible in `docker inspect` and the process environment | Compose passes them as environment variables | Accepted for this scope; a real deployment uses its platform's secret store |
@@ -180,7 +180,7 @@ Considered, not applicable: S, D.
 
 ### The residual risks, ranked
 
-The rows above that are not *Mitigated*, in the order I would fix them: (1) the demo-password default, which is one forgotten setting away from a breach (T-43 subtask 4); (2) unencrypted backups holding every hash and personal field (B3); (3) one super-role admin and an API database role that can change the schema (loopholes 1 and 6 below); (4) HIGH findings that are reported but do not fail the build (six Debian packages and three Prisma-tooling packages in the API image today); (5) supply-chain provenance and pinned action commits (B8).
+The rows above that are not *Mitigated*, in the order I would fix them: (1) unencrypted backups holding every hash and personal field (B3); (2) one super-role admin and an API database role that can change the schema (loopholes 1 and 6 below); (3) HIGH findings that are reported but do not fail the build (six Debian packages and three Prisma-tooling packages in the API image today); (4) supply-chain provenance and pinned action commits (B8); (5) someone copying `.env.example` to a real deployment, the one way left to publish the demo password.
 
 ## Result in one table
 

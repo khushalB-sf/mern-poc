@@ -113,6 +113,14 @@ Read from the code before deciding anything:
 - **`SKIP LOCKED` is not proven by a mutation.** Removing it leaves the counts the same: a second run would wait for the first, then re-check the row and find it already anonymised. What makes the job idempotent is the `NOT LIKE` filter, and that mutation is red. `SKIP LOCKED` is there so that two replicas never wait on each other or deadlock on two rows taken in different orders (T-33); I could not make that fail on demand, so the comment says what it is for and the record says it is not proven.
 - **The admin screen now says 30 days** in the delete confirmation and above the deleted-users list. The API error for a late restore (`RESTORE_WINDOW_PASSED`) is shown by the existing error line, so no new UI was needed for it.
 
+- **Subtask 4: "the default" was in three places, not one.** The schema (`SEED_PASSWORD ... .default(...)`), `compose.yaml` (`:-Passw0rd!demo`, in the environment shared by the API *and* the migrate job, although the API never seeds), and the web `Dockerfile` (`ARG VITE_SHOW_DEMO_ACCOUNTS=true`, which compose overrode but a plain `docker build` did not). All three were removed or turned off. The API container no longer receives the seed password at all.
+- **The bundle claim was measured, and half of it surprised me.** I built the web app twice into scratch folders: with `VITE_SHOW_DEMO_ACCOUNTS=true` the password literal is in one file (the positive control); with `false` it is in none, and neither is a custom `VITE_DEMO_PASSWORD`, so no code change was needed for the password. But the **demo account emails are in the production bundle either way**, including the admin's, because the How-it-works page lists the demo accounts (the who-sees-what table). That is a product feature, not a login convenience, so removing the list is a different decision. Recorded in the threat model as accepted: the emails name accounts that exist only if someone seeded.
+- **Removing a default breaks whoever used it.** Two callers did. The end-to-end setup (`apps/web/e2e/env.ts`) seeds with no flags and relied on the default; CI has no `.env`, so it would have failed there and not on a laptop. It now writes the demo password down itself (the specs hard-code it anyway). And `apps/api/src/seed/run.ts` handed `config.SEED_PASSWORD` straight to the seed; it now stops with a message before touching the database.
+- **The failure is placed where someone will read it.** A stale `.env` with `SEED_ON_START=true` and no password makes the `migrate` job exit 1, and the API waits for that job (`service_completed_successfully`), so the stack does not come up. A refusal there is only useful if the message says what to do, so it names both ways out: write a password down (for a demo) or set `SEED_ON_START=false` and use `ADMIN_EMAIL` and `ADMIN_PASSWORD`. A test pins that sentence.
+- **A test that should have failed passed, and I read why.** My first helper for reading one block of `compose.yaml` returned a single character for `x-api-env`: it looked for the next sibling starting inside the header line, so it matched the header. "The shared environment has no seed password" was true of an empty string. I noticed because a check I expected red was green; the helper is fixed and a test now asserts that the block reader finds what it should (JWT secret in the shared env, `healthcheck` in the API, and so on).
+- **A test leaked the developer's own `.env`.** The "seed script refuses without a password" test passed on my machine for the wrong reason: `config/env.ts` reads `../../.env` from the working directory and my real `.env` has a `SEED_PASSWORD`. It runs from a temporary folder now, where that file cannot exist. (Before the first run I also caught that the draft passed `process.env.DATABASE_URL`, the development database, to a script that seeds; it uses the isolated `qb_test` URL and says why in a comment.)
+- **The same shell slip as T-39, again.** My first run of the real-image check used an unquoted `$common` for the `-e` flags. zsh does not split it, so the container had no environment and failed on `DATABASE_URL`. I read that as a harness error, not a result, and wrote every flag out.
+
 ## Results (filled in as each subtask lands)
 
 | # | Zoho subtask | What it now does | Proof |
@@ -120,3 +128,55 @@ Read from the code before deciding anything:
 | 1 | STRIDE threat model with trust boundaries | Eight boundaries, a mermaid diagram, a STRIDE table per boundary where each mitigation names a file or test; the open ones are ranked | `apps/api/test/security.docs.test.ts`; two mutations (a cited path renamed, a boundary section deleted) each red for the reason they were made |
 | 2 | CI: Trivy, gitleaks, Dependabot | Three jobs in `ci.yml` (`secrets`, `images`; Dependabot is a config file); both scanners run as pinned containers; secret scan over the full history; image gate fails on a fixable CRITICAL and reports HIGH; the weekly scheduled run catches a CVE that appears with no commit | **Run locally, not on GitHub** (that needs a push). gitleaks 8.30.1: this repo, 112 commits, exit 0; a scratch clone with a token committed and removed: exit 1 (full history) and exit 0 (shallow). Trivy 0.77.0: gate exit 1 before the fixes, exit 0 on all three images after. `actionlint` exit 0 on the workflow and exit 1 on a copy with a broken `needs`. `dependabot.yml` valid against the SchemaStore schema, and a bad `interval` is rejected. The slimmed images were run: the migrate image applied all 14 migrations to a throwaway Postgres, the runtime image answered `/api/health/ready` with 200, the web image served the CSP headers as uid 101 |
 | 3 | Classify personal data and set retention | `docs/data-classification.md`: a class, purpose, retention and erasure for every column, plus the audit payload event by event and everything outside the database. A deleted user is restorable for 30 days and then anonymised in place by the existing six-hourly timer. New audit events carry ids, not emails or names | `data.classification.test.ts` (3 mutations: a new column, a deleted row, a bad class, each red). `retention.test.ts`: 10 tests, 9 red before the code and green after. **10 mutations of the production code, 10 red, 0 survived, 0 not applied** (create, edit and delete audit payloads, the bootstrap payload, the window on restore, the window on the anonymiser, the idempotence filter, the name, the password hash, the timer). Existing user, audit, ops and idempotency suites still green |
+| 4 | Remove the demo-password default from the production path | No default anywhere: the schema, `compose.yaml` and the web Dockerfile no longer supply one; `SEED_ON_START=true` without a `SEED_PASSWORD` is refused with a message that names the fix; only the `migrate` job is given the password; the demo still works when written down on purpose (`.env.example`) | `deploy.defaults.test.ts` (7 tests, 6 red before the change) and the A7 tests in `security.auth.test.ts`. **7 mutations, 7 red, 0 survived.** `docker compose config` with nothing configured: the API has no `SEED_PASSWORD`, `migrate` has an empty one, the published value appears 0 times. **Real migrate image against a throwaway Postgres:** no password with the demo on is exit 1 and 0 users; demo off is exit 0 and 0 users; password written down is 11 users and 1,507 questions. Web bundle built both ways: literal present with the flag on, absent with it off |
+
+## What was *not* done (confirmed at the end)
+
+- **Existing audit rows were not rewritten.** Rows from before this ticket may hold emails. That needs a decision (the append-only trigger is the property the audit trail exists for). `docs/data-classification.md`, "Open decisions", item 1.
+- **The access log still records search text and IP addresses.** T-39's decision, kept; flagged as item 2.
+- **The new CI jobs have not run on GitHub.** Running them needs a push. Each tool ran in its container locally, the workflow passes `actionlint`, and the Dependabot file validates against its published schema. The first real run may still surprise us (a registry rate limit on the vulnerability database is the likeliest, which is why the scan shares one cache directory).
+- **HIGH findings are reported, not gating** (six Debian packages and three Prisma-tooling packages in the API image). Failing on HIGH would be red for ever until the base image catches up.
+- **The 201 tasks page entry for T-43** waits for a pull request (its test requires a real PR URL), exactly as T-42's did.
+
+## How to verify it yourself
+
+```sh
+# 1. The threat model's evidence is real, and the classification covers the schema
+npm test -w @qb/api -- security.docs data.classification
+
+# 2. Retention and the audit payloads (needs the test database)
+npm test -w @qb/api -- retention admin.manage
+
+# 3. No default demo password
+npm test -w @qb/api -- deploy.defaults security.auth
+docker compose --env-file <a file with only the required variables> config | grep -c Passw0rd   # 0
+
+# 4. The scanners, exactly as CI runs them (images built under throwaway tags)
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 detect --source /repo --redact --no-banner
+docker build -f apps/api/Dockerfile --target runtime -t qb-api:scan .
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.77.0 \
+  image --ignore-unfixed --severity CRITICAL --exit-code 1 --quiet qb-api:scan; echo $?
+
+# 5. See the positive control: plant a token in a scratch clone and scan its history
+```
+
+## Gotchas (each cost time; each is now a test or a written rule)
+
+1. **A lockfile audit and an image scan answer different questions.** Green `npm audit` said nothing about the npm that ships inside the Node image. Run the scanner on the artifact you ship.
+2. **A shallow checkout hides history.** `actions/checkout` fetches one commit by default; a secret committed and deleted a commit later is invisible to it. The positive control proves it.
+3. **An append-only log and an erasure duty pull in opposite directions.** The way out is to put less in the log (ids, not emails) and anonymise the row the ids point at, not to weaken the trigger.
+4. **A default is a decision someone else makes for you.** The fix is not a better default, it is none, plus a refusal whose message says what to do.
+5. **A test can pass because its helper reads nothing.** If a check you expected to be red is green, read what the helper returned.
+6. **A test can depend on the machine.** `config/env.ts` reads `../../.env` from the working directory; a test of "no password" must run where that file cannot be.
+
+## Check yourself
+
+1. Why is the secret scan a **separate job with `fetch-depth: 0`** and not one more step in `checks`? *(Decision 2; the positive control in "What changed from the plan"; `ci.yml`, job `secrets`.)*
+2. The image gate fails on **CRITICAL with a fix** and only *reports* HIGH. Name one thing that would go wrong with each of the two alternatives (fail on HIGH; fail on nothing). *(Decision 2; `ci.yml` comment on the `images` job.)*
+3. The first Trivy run found a CRITICAL that is **not in `package-lock.json`**. Where was it, and why is deleting npm from the runtime image a fix and not a workaround? *(What changed from the plan, subtask 2; `apps/api/Dockerfile`.)*
+4. Why does a new `USER_DELETED` audit row hold the user's **id and role but not their email**, when the old one held the email? What would erasure of that person have meant for the old row? *(Decision 3; `docs/data-classification.md`, "What the audit payload holds"; `retention.test.ts`.)*
+5. `restoreUser` refuses after 30 days **by time**, not by "has the job anonymised them". What bad window would exist otherwise, and how long is it? *(Decision 3; "What changed from the plan", subtask 3; `users.ts`.)*
+6. Two API replicas run the anonymiser at the same moment. Which line makes the second run harmless, and which line only makes it not wait? *(`anonymiseDeletedUsers` in `users.ts`; the `SKIP LOCKED` bullet.)*
+7. You add a `phone` column to `app_user`. What fails, where, and what do you have to write to make it pass? *(`data.classification.test.ts`; `docs/data-classification.md`, "Every column".)*
+8. The demo account **emails** are in the production web bundle but the **password** is not. Why is the first accepted and the second not? *(Subtask 4 bullets; `06-security-review.md` B1.)*
+9. Someone copies `.env.example` to a real server. Which part of this ticket stops them, which part only warns them, and which part cannot tell it from a choice? *(Decision 4; `06-security-review.md` B7 and the ranked residual risks.)*

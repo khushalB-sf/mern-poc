@@ -316,15 +316,18 @@ export const MODULES_201: Module201[] = [
   m(
     '2.6',
     'Security',
-    'Partly',
+    'Built',
     [
       'docs/06-security-review.md',
       `${TEST}security.input.test.ts`,
       `${TEST}security.http.test.ts`,
       'apps/web/test/security.xss.test.tsx',
+      '.github/workflows/ci.yml',
+      '.github/dependabot.yml',
+      `${TEST}deploy.defaults.test.ts`,
+      'docs/201/T-43-security-architecture.md',
     ],
-    'A red-team pass whose findings were fixed and kept as tests: injection, CSRF, XSS, headers and access control. Missing: image and secret scanning, a threat model and PII classification.',
-    ['T-43'],
+    'A red-team pass whose findings were fixed and kept as tests: injection, CSRF, XSS, headers and access control. Now also in the pipeline: gitleaks over the whole git history, Trivy on the three images (fails on a fixable CRITICAL, reports HIGH) and Dependabot. The first image scan found two real CRITICALs that were not in our lockfile (npm bundled in the Node image, an Alpine package in the nginx image); both are fixed. No published demo password is the default of anything: seeding without writing one down is refused. Run locally and linted, not yet run on GitHub. Not built: failing on HIGH, signed images or build provenance, action versions pinned by commit.',
   ),
   m(
     '2.7',
@@ -467,10 +470,16 @@ export const MODULES_201: Module201[] = [
   m(
     '3.6',
     'Security architecture',
-    'Partly',
-    ['docs/06-security-review.md'],
-    'Ranked loopholes with a status for each. No STRIDE threat model or trust-boundary diagram.',
-    ['T-43'],
+    'Built',
+    [
+      'docs/06-security-review.md',
+      'docs/data-classification.md',
+      `${TEST}security.docs.test.ts`,
+      `${TEST}data.classification.test.ts`,
+      `${TEST}retention.test.ts`,
+      'docs/201/T-43-security-architecture.md',
+    ],
+    "A STRIDE threat model over eight trust boundaries (a diagram, a table per boundary, every mitigation naming a file or test, checked by a test), the ranked loopholes, and a classification of every column, log and backup with its retention and how it is erased (a test fails if a column is missing). Deleted users are restorable for 30 days and then anonymised; the audit trail records ids, not emails. Not built: removing emails from audit rows written before T-43 (the append-only trigger makes that the owner's decision), encrypted backups, row-level security, admin MFA, and log retention (the platform's, not enforced here).",
   ),
   m(
     '3.7',
