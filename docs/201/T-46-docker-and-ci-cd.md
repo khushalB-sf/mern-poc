@@ -93,11 +93,24 @@ Read from the files before deciding anything:
 
 ## What each commit changes in the 201 rows
 
-*(filled in as the commits land)*
+| Commit | 201 rows |
+|---|---|
+| `fix`: the worker stays running without Redis | none (a T-45 fault found on the way); the lesson is in 2.8/2.9's evidence |
+| 1. Pin base images, web `HEALTHCHECK`, images named and labelled by commit | 2.10 |
+| 2. Publish the scanned images to GHCR on merge to `main` | 2.11 |
+| 3. Migrations are a deploy stage that can stop the rollout | 1.7 (the one thing it listed as missing), 2.11 |
+| 4. A deploy workflow that promotes a tag, production behind an approval | 2.11 |
+| 5. The rollback runbook | 2.11 |
+| Rows after T-46 | 1.7 **Built**, 2.10 **Built**, 2.11 stays **Partly**, now closed by T-47 (a real target): the publish and deploy workflows have never run on GitHub, the approval prompt has never been seen, and there is no host |
 
 ## What changed from the plan
 
-*(filled in as the work finishes)*
+- **A bug fix came first.** The plan had five commits; a sixth (the worker fix) was added at the front because the stack the deploy has to bring up did not stay up.
+- **One deploy job, not two.** The plan had `migrate` and `rollout` as separate workflow jobs. A protected environment asks for approval **per job**, so production would have asked twice. They are two steps of one job, which the log still shows separately.
+- **`deploy.sh` has two steps** (`migrate`, `rollout`), not one, so the stages can be run, drilled and pointed at on their own.
+- **"Only deploy to production a tag that ran on staging" is not built.** It needs the GitHub deployments API, which cannot be tested from here, and a rollback to an older tag would fail it by design. The approver is told to check (`docs/docker.md`).
+- **The worker no longer has its own `build:`** (Gotchas 2).
+- **The tasks-page entry is held** until the pull request exists: that page requires a real PR link. The text is ready; add it in the same kind of commit T-45 used.
 
 ## Results
 
@@ -124,13 +137,24 @@ Everything below was run on this branch; the commit is named where it matters.
 | Rollback: `./deploy.sh test0001` after that | Exit 0, all healthy, log appended |
 | `deploy.script.test.ts` (7, with a stub `docker`) | Pass. Mutation check, eight faults: **seven caught**; one (`migrate; rollout` instead of `migrate && rollout`) was *not*, and is an **equivalent mutant**: under `set -e` a failed `migrate` still ends the script. Both guards removed together **were** caught. So either one alone holds, and both are kept (one is a belt, one braces; the test fails if both go) |
 
+**Subtask 5 (rollback runbook).** `docs/runbook-rollback.md`, with each claim marked as run or not.
+
+| Claim | Status |
+|---|---|
+| A rollout that failed leaves a mixed state, and `deploy.sh <earlier tag>` returns it to healthy with the tag appended to the log | **Drilled** (Subtask 3's table: the worker that exits, then the rollback; exit 0, all healthy, `/api/health` ok) |
+| A failed migration needs no rollback: the old version is untouched | **Drilled** (the `SELECT 1/0` run) |
+| `deploy.sh` cannot run a down-migration, remove a volume or tag `latest` | **Tested** (`deploy.script.test.ts`, the last test) |
+| An image built from the commit before the T-45 migration runs healthy against the current schema | **Measured** (after Docker was restarted). Image built from `35f95da` (no `job_run` migration), throwaway project `qbroll` migrated to the current schema, old image run against it on its own network: `/api/health/ready` ok, sign-in as a seeded user, `GET /api/questions` 200 with data, zero error-level log lines. Only an additive migration was tried; the not-safe rows of the runbook's table remain reasoning |
+| How long requests fail while Compose recreates `api` on one host | **Not measured**; written down as a gap and as T-47's work |
+| The approver-not-available path (SSH to the host) | **Not run**; it is a procedure, and the runbook says it bypasses the approval on purpose |
+
 **Subtask 4 (promotion with an approval step).**
 
 | What | Result |
 |---|---|
 | `apps/api/test/deploy.workflow.test.ts` (9) | Pass. Mutation check, thirteen edits (production environment name removed; production made an automatic target; auto-deploy switch removed; scheduled CI runs allowed to deploy; failed CI allowed to deploy; deploys cancellable; an input pasted into a shell script; host-key checking off on the copy; tag check removed; rollout before migrate; key left behind after a failure; a build step added; write access to packages): **all thirteen applied and all thirteen made a test fail** |
 | `prettier --check .github` | Clean |
-| `actionlint` on `deploy.yml` | **Not run**: the Docker daemon had stopped answering by then (the disk was full, see Gotchas 11), and there is no local copy. Run it before the first push: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7` |
+| `actionlint` 1.7.7 on `ci.yml` and `deploy.yml`; `shellcheck` (`koalaman/shellcheck:stable`) on `deploy/deploy.sh` and `scripts/publish-images.sh` | Run after Docker was restarted (it could not be run when the disk was full, Gotchas 11). All clean, exit 0 |
 | The workflow on GitHub, the approval prompt, SSH | **Not run.** Nothing in this repository can run them. The setting that makes production wait for a person is a checklist in `docs/docker.md`, marked not exercised |
 
 **Subtask 2 (build and push on merge to main).**
@@ -154,14 +178,43 @@ Everything below was run on this branch; the commit is named where it matters.
 8. **`--wait` and a service with no health check.** `worker` has none, so Compose treats "running" as healthy: it would not notice a worker that hangs, only one that exits. The exit case is the one that happened (gotcha 1) and is drilled; a hung worker is still caught only by the stale-job alert from T-45.
 9. **`$n:$T` in zsh.** zsh read `:$T` as a modifier ("bad substitution"). Brace variables next to a colon: `${n}:${T}`.
 10. **`docker build` is a prefix of `docker buildx imagetools`.** The first version of the "builds nothing" test matched the digest lookup it was meant to allow. A pattern for a forbidden command needs a word boundary (`/docker (buildx )?build\\b/`), and every such test needs the "is it vacuous or over-broad" look that the mutation check gives.
-11. **The disk filled and Docker stopped answering.** The drills left a 734 MB image tar in the scratch folder, several image builds and a local registry; the data volume hit 100% (the failure `docs/docker.md` already lists) and every `docker` command, even `docker ps`, hung and ignored a timeout. Freed the tar (700 MB) and the scratch files, which were mine; did **not** restart Docker Desktop, because that would have interrupted the running `qb` stack. Lesson: when a drill saves images, delete the tar in the same command, and look at `df -h` before a long Docker session.
+11. **The disk filled and Docker stopped answering.** The drills left a 734 MB image tar in the scratch folder, several image builds and a local registry; the data volume hit 100% (the failure `docs/docker.md` already lists) and every `docker` command, even `docker ps`, hung and ignored a timeout. Freed the tar (700 MB) and the scratch files, which were mine; did **not** restart Docker Desktop on my own, because that would have interrupted the running `qb` stack; I asked, was told to restart it once the running test suite finished, and did. That suite had hung for 48 minutes with no output (its Postgres sat behind the wedged daemon), so I stopped it, force-stopped Docker Desktop (a polite quit did not work), relaunched it, and started the user's `interview-qb-db-1` and `interview-qb-api-1` again (they had exited 255 when the daemon was killed): both healthy, the `interview-qb_pgdata` volume intact, `/api/health/ready` ok. The full API suite was then rerun: 72 files passed, 1 skipped; 1191 tests passed, 19 skipped, 5 expected failures (exit 0). Lesson: when a drill saves images, delete the tar in the same command, and look at `df -h` before a long Docker session.
 12. **A `;` instead of `&&` committed past a failing lint.** `eslint … && echo ok; git add … && git commit` let the commit go through with one lint error (an unused initial assignment in my own test). Caught by reading the output, fixed and amended before anything was pushed. Never put `;` between a check and the commit it guards.
 13. **BSD `sed -i` again** (it was already a T-45 gotcha): `sed -i 's/…/…/' file` on macOS reads the next argument as a backup suffix, aborted the `&&` chain, and a later command ran in the wrong directory. Multi-line or repeated edits go in a Python script.
 
 ## How to verify
 
-*(filled in as the work finishes)*
+```sh
+# 1. The static checks and the deploy script's control flow (no Docker, no database for these four):
+cd apps/api && npx vitest run test/deploy.images.test.ts test/deploy.script.test.ts test/deploy.workflow.test.ts test/jobs.deploy.test.ts
+# 2. The worker stays up with no Redis (needs Postgres from .env; takes about 17 s):
+npx vitest run test/jobs.process.test.ts
+# 3. Lint the workflows and the scripts, from containers (clean when last run):
+docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7
+docker run --rm -v "$PWD/deploy:/s" koalaman/shellcheck:stable /s/deploy.sh
+docker run --rm -v "$PWD/scripts:/s" koalaman/shellcheck:stable /s/publish-images.sh
+# 4. Publish and deploy end to end against a local registry, in a throwaway project (never your own stack):
+docker run -d --name qbt46-registry -p 127.0.0.1:5055:5000 registry:2          # not 5000: macOS AirPlay holds it
+#    build the three images as ci.yml does, tag them qb-<name>:scan, write image-ids.txt, `docker save`, `docker rmi`, `docker load`
+scripts/publish-images.sh localhost:5055/qb test0001 image-ids.txt
+mkdir host && cp compose.yaml deploy/deploy.sh host/ && $EDITOR host/.env         # throwaway values, own ports
+cd host && COMPOSE_PROJECT_NAME=qbrel IMAGE_REPO=localhost:5055/qb ./deploy.sh test0001
+#    then the drills in Results: a migrate image whose last migration is SELECT 1/0; an api image whose dist/worker.js exits after 3 s;
+#    a rollback with ./deploy.sh test0001
+# 5. Clean up only what you created: `docker compose -p qbrel down -v`, `docker rm -f qbt46-registry`, then delete the tar.
+```
 
 ## Check yourself
 
-*(filled in as the work finishes)*
+1. Why is a base image pinned as `tag@sha256:…` and not just a digest, and why must it be the **index** digest? What would break on CI if it were an arm64 digest? *(Decision 1)*
+2. Both Dockerfiles copy the manifests, run `npm ci`, then copy source. What did the review measure to leave that alone, and why is `ARG GIT_SHA` the *last* thing in each file? *(Decision 1, Results)*
+3. Why does the API image have no `HEALTHCHECK` while the web image has one? *(Decision 1; the worker)*
+4. `images` builds and scans; `publish` pushes. Why does `publish` not build again, and what does the image-id check in `publish-images.sh` prove that a rebuild would not? *(Decision 2)*
+5. Why is there no `latest` tag, and why does `publish` run only on a push to `main` and only after four other jobs? *(Decision 2)*
+6. A new migration makes `migrate` exit 1. What is running afterwards, what does the release log say, and what must a person do before the next deploy can pass? *(Decision 3; the `SELECT 1/0` drill)*
+7. What makes "migrate first" safe, and what kind of migration would break it? Where is that rule written down? *(Decision 3; `docs/runbook-migrations.md`)*
+8. `up --wait` fails the deploy when a worker exits 0 three seconds after starting. Which T-45 bug is that, and what does `--wait` still **not** catch? *(Gotchas 1 and 8)*
+9. Why are the two deploy steps in one job and not two, and why does `cancel-in-progress` stay `false` there but is `true` for branches in `ci.yml`? *(What changed from the plan; Decision 3)*
+10. `environment: production` is in the workflow. Why does that not, by itself, make anyone approve anything, and what has to be done outside the repository? *(Decision 4; `docs/docker.md`)*
+11. Production is running a bad tag and the previous one is `a1b2c3d4e5f6`. What do you run, what happens to the database, and when is that **not** safe? *(Decision 5; `docs/runbook-rollback.md`)*
+12. After a rollback, why must the bad commit also be reverted on `main`? *(runbook section 2)*
