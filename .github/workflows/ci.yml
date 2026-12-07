@@ -45,7 +45,7 @@ jobs:
           --health-cmd "redis-cli ping"
           --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -87,7 +87,7 @@ jobs:
     steps:
       # The whole history. The default checkout is shallow (one commit), and a secret that was committed and then deleted
       # in the next commit is invisible to a scan of one commit (shown in the teaching record).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Secret scan (gitleaks, full history)
@@ -98,7 +98,7 @@ jobs:
     env:
       TRIVY: ghcr.io/aquasecurity/trivy:0.77.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the three images
         run: |
           # The commit goes in as the revision label (Dockerfile ARG GIT_SHA); the source label links a pushed package to this repository.
@@ -151,7 +151,7 @@ jobs:
           --health-cmd "pg_isready -U qb -d qb"
           --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -180,7 +180,7 @@ jobs:
       packages: write
     steps:
       # The script is the only thing taken from the repository; the images come from the artifact.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           name: scanned-images
@@ -204,7 +204,7 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
