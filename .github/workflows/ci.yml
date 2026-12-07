@@ -126,7 +126,7 @@ jobs:
         run: |
           for name in api migrate web; do echo "$name $(docker image inspect --format '{{.Id}}' "qb-$name:scan")"; done > image-ids.txt
           docker save -o images.tar qb-api:scan qb-migrate:scan qb-web:scan
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: scanned-images
@@ -162,7 +162,7 @@ jobs:
         working-directory: apps/web
       - name: End-to-end tests (own database qb_e2e, ports 14001 / 15174)
         run: npm run e2e -w @qb/web
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-traces
