@@ -124,6 +124,15 @@ Everything below was run on this branch; the commit is named where it matters.
 | Rollback: `./deploy.sh test0001` after that | Exit 0, all healthy, log appended |
 | `deploy.script.test.ts` (7, with a stub `docker`) | Pass. Mutation check, eight faults: **seven caught**; one (`migrate; rollout` instead of `migrate && rollout`) was *not*, and is an **equivalent mutant**: under `set -e` a failed `migrate` still ends the script. Both guards removed together **were** caught. So either one alone holds, and both are kept (one is a belt, one braces; the test fails if both go) |
 
+**Subtask 4 (promotion with an approval step).**
+
+| What | Result |
+|---|---|
+| `apps/api/test/deploy.workflow.test.ts` (9) | Pass. Mutation check, thirteen edits (production environment name removed; production made an automatic target; auto-deploy switch removed; scheduled CI runs allowed to deploy; failed CI allowed to deploy; deploys cancellable; an input pasted into a shell script; host-key checking off on the copy; tag check removed; rollout before migrate; key left behind after a failure; a build step added; write access to packages): **all thirteen applied and all thirteen made a test fail** |
+| `prettier --check .github` | Clean |
+| `actionlint` on `deploy.yml` | **Not run**: the Docker daemon had stopped answering by then (the disk was full, see Gotchas 11), and there is no local copy. Run it before the first push: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7` |
+| The workflow on GitHub, the approval prompt, SSH | **Not run.** Nothing in this repository can run them. The setting that makes production wait for a person is a checklist in `docs/docker.md`, marked not exercised |
+
 **Subtask 2 (build and push on merge to main).**
 
 | What | Result |
@@ -144,7 +153,10 @@ Everything below was run on this branch; the commit is named where it matters.
 7. **A failed migration blocks the next deploy, by design.** After the drill the broken row sat in `_prisma_migrations` as not finished; every later `migrate` would refuse until it is resolved (`prisma migrate resolve`, `docs/runbook-migrations.md`). I cleared it by `DELETE` in the throwaway database only; never do that to a real one.
 8. **`--wait` and a service with no health check.** `worker` has none, so Compose treats "running" as healthy: it would not notice a worker that hangs, only one that exits. The exit case is the one that happened (gotcha 1) and is drilled; a hung worker is still caught only by the stale-job alert from T-45.
 9. **`$n:$T` in zsh.** zsh read `:$T` as a modifier ("bad substitution"). Brace variables next to a colon: `${n}:${T}`.
-10. **BSD `sed -i` again** (it was already a T-45 gotcha): `sed -i 's/…/…/' file` on macOS reads the next argument as a backup suffix, aborted the `&&` chain, and a later command ran in the wrong directory. Multi-line or repeated edits go in a Python script.
+10. **`docker build` is a prefix of `docker buildx imagetools`.** The first version of the "builds nothing" test matched the digest lookup it was meant to allow. A pattern for a forbidden command needs a word boundary (`/docker (buildx )?build\\b/`), and every such test needs the "is it vacuous or over-broad" look that the mutation check gives.
+11. **The disk filled and Docker stopped answering.** The drills left a 734 MB image tar in the scratch folder, several image builds and a local registry; the data volume hit 100% (the failure `docs/docker.md` already lists) and every `docker` command, even `docker ps`, hung and ignored a timeout. Freed the tar (700 MB) and the scratch files, which were mine; did **not** restart Docker Desktop, because that would have interrupted the running `qb` stack. Lesson: when a drill saves images, delete the tar in the same command, and look at `df -h` before a long Docker session.
+12. **A `;` instead of `&&` committed past a failing lint.** `eslint … && echo ok; git add … && git commit` let the commit go through with one lint error (an unused initial assignment in my own test). Caught by reading the output, fixed and amended before anything was pushed. Never put `;` between a check and the commit it guards.
+13. **BSD `sed -i` again** (it was already a T-45 gotcha): `sed -i 's/…/…/' file` on macOS reads the next argument as a backup suffix, aborted the `&&` chain, and a later command ran in the wrong directory. Multi-line or repeated edits go in a Python script.
 
 ## How to verify
 
