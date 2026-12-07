@@ -10,7 +10,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces an older run on a branch, but never on main: cancelling a run halfway through `publish` could leave
+  # some of the three images pushed and the others not (T-46).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -99,9 +101,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the three images
         run: |
-          docker build -f apps/api/Dockerfile --target runtime -t qb-api:scan .
-          docker build -f apps/api/Dockerfile --target migrate -t qb-migrate:scan .
-          docker build -f apps/web/Dockerfile -t qb-web:scan .
+          # The commit goes in as the revision label (Dockerfile ARG GIT_SHA); the source label links a pushed package to this repository.
+          args=(--build-arg "GIT_SHA=${GITHUB_SHA::12}" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY")
+          docker build "${args[@]}" -f apps/api/Dockerfile --target runtime -t qb-api:scan .
+          docker build "${args[@]}" -f apps/api/Dockerfile --target migrate -t qb-migrate:scan .
+          docker build "${args[@]}" -f apps/web/Dockerfile -t qb-web:scan .
       # Report everything HIGH and above that has a fix, then fail only on CRITICAL that has a fix. Same policy as the npm audit
       # step: a gate that is red all the time teaches people to ignore it, and the Prisma CLI's known highs sit in the migrate image.
       # --ignore-unfixed: nothing to do about a CVE nobody has patched yet. One cache directory, so the database downloads once.
@@ -115,6 +119,22 @@ jobs:
             echo "::endgroup::"
             scan --severity CRITICAL --exit-code 1 --quiet
           done
+      # Only a push to main goes on to be published, and it publishes THESE bytes, not a second build of the same commit (which is
+      # not guaranteed to match). The ids are what `publish` compares after loading them again.
+      - name: Keep the scanned images for the publish job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          for name in api migrate web; do echo "$name $(docker image inspect --format '{{.Id}}' "qb-$name:scan")"; done > image-ids.txt
+          docker save -o images.tar qb-api:scan qb-migrate:scan qb-web:scan
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: scanned-images
+          path: |
+            images.tar
+            image-ids.txt
+          retention-days: 1
+          compression-level: 0
 
   e2e:
     runs-on: ubuntu-latest
@@ -147,6 +167,37 @@ jobs:
         with:
           name: playwright-traces
           path: apps/web/test-results/
+
+  # Publish: only a push to main, and only after everything else is green. Nothing here builds: it loads the images the scan job saved,
+  # checks they are the ones that were scanned, and pushes them tagged with the commit (no `latest`: a moving tag cannot be audited or
+  # rolled back to). Write access to the registry is given to this job alone.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [checks, secrets, images, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # The script is the only thing taken from the repository; the images come from the artifact.
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: scanned-images
+      - run: docker load -i images.tar
+      - name: Push to GitHub's container registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # GHCR refuses upper-case in a name and the owner here has some.
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          {
+            echo "### Published images for \`${GITHUB_SHA::12}\`"
+            echo "| image | name | digest |"
+            echo "|---|---|---|"
+            scripts/publish-images.sh "$repo" "${GITHUB_SHA::12}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   mutation:
     # Slower and advisory: runs on demand and weekly, never blocks a pull request.

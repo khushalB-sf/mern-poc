@@ -80,3 +80,50 @@ describe('health checks', () => {
     expect(compose).toMatch(/^ {2}api:\n[\s\S]*?healthcheck:[\s\S]*?\/api\/health/m);
   });
 });
+
+describe('ci.yml publishes only what was checked, and only from main (T-46 subtask 2)', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const job = (name: string) =>
+    new RegExp(`^ {2}${name}:\\n([\\s\\S]*?)(?=^ {2}\\S|(?![\\s\\S]))`, 'm').exec(ci)?.[1] ?? '';
+  const publish = job('publish');
+
+  it('finds the jobs (so the checks below are not vacuous)', () => {
+    expect(publish).toContain('docker load');
+    expect(job('images')).toContain('Trivy');
+  });
+  it('runs only on a push to main, never on a pull request or a schedule', () => {
+    expect(publish).toMatch(
+      /^ {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'$/m,
+    );
+  });
+  it('waits for the tests, the secret scan, the image scan and the browser tests', () => {
+    expect(publish).toMatch(/^ {4}needs: \[checks, secrets, images, e2e\]$/m);
+  });
+  it('is the only job allowed to write packages', () => {
+    expect([...ci.matchAll(/packages: write/g)]).toHaveLength(1);
+    expect(publish).toContain('packages: write');
+  });
+  it('builds nothing: it pushes the images the scan job saved, which the script checks against the scanned ids', () => {
+    expect(publish).not.toMatch(/docker build/);
+    expect(publish).toContain('scripts/publish-images.sh');
+    expect(publish).toContain('name: scanned-images');
+    expect(read('scripts/publish-images.sh')).toMatch(/is not the image that was scanned/);
+  });
+  it('tags with the commit and never `latest`', () => {
+    expect(ci).not.toMatch(/docker (tag|push)[^\n]*latest/);
+    expect(read('scripts/publish-images.sh')).not.toMatch(/latest/);
+    expect(publish).toContain('${GITHUB_SHA::12}');
+  });
+  it('the scan job keeps the images for publish only on main (a pull request uploads nothing)', () => {
+    const images = job('images');
+    expect(images).toMatch(
+      /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n {8}run:[\s\S]*docker save/,
+    );
+    expect(images).toMatch(
+      /upload-artifact@v4\n {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,
+    );
+  });
+  it('a newer push never cancels a run on main (it could stop halfway through publishing)', () => {
+    expect(ci).toMatch(/cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/);
+  });
+});
