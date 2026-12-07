@@ -372,7 +372,7 @@ export const MODULES_201: Module201[] = [
     'Docker',
     'Partly',
     [`${API}Dockerfile`, 'apps/web/Dockerfile', 'compose.yaml'],
-    'Multi-stage builds, a non-root user, a health check and a one-shot migrate image. No image tagging scheme or image scanning.',
+    'Multi-stage builds, a non-root user, a one-shot migrate image, base images pinned by multi-arch digest, a health check in the web image, images named and labelled with the commit they came from, and all three images scanned in CI (T-43). Not built: a published image (T-46 subtask 2 onward).',
     ['T-46'],
   ),
   m(

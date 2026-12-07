@@ -1,3 +1,6 @@
+# Image names (T-46). IMAGE_REPO is the registry path (ghcr.io/<owner>/<repo>) and IMAGE_TAG the git commit the image was built from:
+# CI publishes `$IMAGE_REPO/api:<sha>`, and a deploy sets both to pull exactly that. Locally the defaults give `qb/api:dev`, and
+# `IMAGE_TAG=$(git rev-parse --short=12 HEAD) docker compose build` tags (and labels) a build with its commit.
 x-api-env: &api-env
   NODE_ENV: production
   # Inside the compose network the database host is the service name `db`, never localhost.
@@ -10,7 +13,7 @@ x-api-env: &api-env
 
 services:
   db:
-    image: postgres:17
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -32,6 +35,9 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
       target: migrate
+      args:
+        GIT_SHA: ${IMAGE_TAG:-unknown}
+    image: ${IMAGE_REPO:-qb}/migrate:${IMAGE_TAG:-dev}
     depends_on:
       db:
         condition: service_healthy
@@ -47,6 +53,9 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      args:
+        GIT_SHA: ${IMAGE_TAG:-unknown}
+    image: ${IMAGE_REPO:-qb}/api:${IMAGE_TAG:-dev}
     depends_on:
       db:
         condition: service_healthy
@@ -96,9 +105,10 @@ services:
   # `entrypoint`, not `command`: the image's ENTRYPOINT is fixed, and `command` would only append arguments to it. It serves no HTTP.
   # Safe to scale (`--scale worker=2`): each job takes a Postgres advisory lock, so two workers never run the same job together.
   worker:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+    # No `build:` of its own: it is the image the `api` service builds. Two services building one image name at the same time collide
+    # ("image already exists", found while doing T-46), so one builds it and this one only names it. Start it with the stack
+    # (`docker compose up -d`), not alone on a clean machine, or Compose tries to pull an image that was never built.
+    image: ${IMAGE_REPO:-qb}/api:${IMAGE_TAG:-dev}
     entrypoint: ['node', 'dist/worker.js']
     depends_on:
       db:
@@ -118,7 +128,7 @@ services:
   # persistence: a lost queue loses at most notifications that were not yet written, and the row is the source of truth.
   redis:
     profiles: ['queue']
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ['redis-server', '--save', '', '--appendonly', 'no']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
@@ -132,21 +142,19 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         VITE_SHOW_DEMO_ACCOUNTS: ${VITE_SHOW_DEMO_ACCOUNTS:-false}
+        GIT_SHA: ${IMAGE_TAG:-unknown}
+    image: ${IMAGE_REPO:-qb}/web:${IMAGE_TAG:-dev}
     depends_on:
       api:
         condition: service_healthy
     ports:
       - '${WEB_HOST_PORT:-3000}:8080'
-    healthcheck:
-      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/']
-      interval: 5s
-      timeout: 3s
-      retries: 10
+    # The health check is in the image (apps/web/Dockerfile), so it travels with it.
 
   # Optional TLS terminator: `docker compose --profile tls up -d`. See deploy/Caddyfile.
   caddy:
     profiles: ['tls']
-    image: caddy:2
+    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     depends_on:
       web:
         condition: service_healthy
