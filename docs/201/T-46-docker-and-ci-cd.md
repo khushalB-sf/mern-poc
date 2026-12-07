@@ -114,6 +114,16 @@ Everything below was run on this branch; the commit is named where it matters.
 | New tests `deploy.images.test.ts` (13) | Pass. Mutation check: eight deliberate faults (unpin the API's runtime `FROM`, the nginx `FROM`, and caddy in compose; remove the web `HEALTHCHECK`; add one to the API image; give the worker another image name; drop `GIT_SHA` from a service; move `ARG GIT_SHA` ahead of `npm ci`). The script checked each fault had been applied; **all eight made a test fail**, and the files were restored afterwards. |
 | The worker in the default stack | Found dead (see Gotchas 1). Fixed in its own commit `f3be36a`; after the fix the container was still running at 36 s (it had died at 11 s). |
 
+**Subtask 3 (migrations as a stage).** Drills run in a throwaway project `qbrel` (own ports and volume) from a folder holding only `compose.yaml`, `deploy.sh` and a throwaway `.env`, pulling from a local `registry:2`.
+
+| Drill | Result |
+|---|---|
+| `./deploy.sh test0001` on an empty host | Pulled, migrated, started; `api`, `web` healthy, `worker` up; `/api/health` `{"status":"ok"}`, web 200; `.release-log` had the tag. Running image ids equal the scanned ids; after `docker rmi` of the local registry tag and a fresh `docker pull`, the pulled id was still the scanned id |
+| A migrate image whose last migration is `SELECT 1/0`, deployed over the healthy version | **`deploy.sh` exit 1**; Prisma `P3018 ... division by zero`; **release log unchanged**; `api`, `web`, `worker` still the old tag and healthy, `/api/health` ok; `_prisma_migrations`: the broken row *not finished, not rolled back* |
+| An api image whose worker exits 0 after 3 s (the T-45 failure, on purpose) | **Exit 1**, `container qbrel-worker-1 exited (0)`, "deployed" never printed, release log unchanged |
+| Rollback: `./deploy.sh test0001` after that | Exit 0, all healthy, log appended |
+| `deploy.script.test.ts` (7, with a stub `docker`) | Pass. Mutation check, eight faults: **seven caught**; one (`migrate; rollout` instead of `migrate && rollout`) was *not*, and is an **equivalent mutant**: under `set -e` a failed `migrate` still ends the script. Both guards removed together **were** caught. So either one alone holds, and both are kept (one is a belt, one braces; the test fails if both go) |
+
 **Subtask 2 (build and push on merge to main).**
 
 | What | Result |
@@ -131,7 +141,10 @@ Everything below was run on this branch; the commit is named where it matters.
 4. **An image id is the manifest digest here, and would not be on a runner.** On this machine (Docker's containerd image store) `docker image inspect .Id` equals the registry digest, so the table rows look duplicated. On a classic overlay2 store they differ. The script therefore compares id with id (before and after the artifact round trip) and only *reports* the registry's digest; it never assumes one is the other.
 5. **The artifact is big.** The three images are 734 MB as a tar. It is kept one day and uploaded only for pushes to `main`, never pull requests. If that becomes a cost, the alternative is to push the scanned image under a `scan-<sha>` tag first and re-tag it on success, at the price of a tag that exists before it is vetted.
 6. **A cancelled publish is worse than none.** `ci.yml` cancelled a superseded run on every ref. On `main` that could stop the run between the first and the second `docker push`. `cancel-in-progress` is now false for `main` (a test pins it).
-7. **BSD `sed -i` again** (it was already a T-45 gotcha): `sed -i 's/…/…/' file` on macOS reads the next argument as a backup suffix, aborted the `&&` chain, and a later command ran in the wrong directory. Multi-line or repeated edits go in a Python script.
+7. **A failed migration blocks the next deploy, by design.** After the drill the broken row sat in `_prisma_migrations` as not finished; every later `migrate` would refuse until it is resolved (`prisma migrate resolve`, `docs/runbook-migrations.md`). I cleared it by `DELETE` in the throwaway database only; never do that to a real one.
+8. **`--wait` and a service with no health check.** `worker` has none, so Compose treats "running" as healthy: it would not notice a worker that hangs, only one that exits. The exit case is the one that happened (gotcha 1) and is drilled; a hung worker is still caught only by the stale-job alert from T-45.
+9. **`$n:$T` in zsh.** zsh read `:$T` as a modifier ("bad substitution"). Brace variables next to a colon: `${n}:${T}`.
+10. **BSD `sed -i` again** (it was already a T-45 gotcha): `sed -i 's/…/…/' file` on macOS reads the next argument as a backup suffix, aborted the `&&` chain, and a later command ran in the wrong directory. Multi-line or repeated edits go in a Python script.
 
 ## How to verify
 

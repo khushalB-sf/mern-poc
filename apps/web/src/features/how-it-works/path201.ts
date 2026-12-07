@@ -125,7 +125,7 @@ export const MODULES_201: Module201[] = [
       'docs/runbook-migrations.md',
       'compose.yaml',
     ],
-    'Ordered, checksummed SQL migrations including backfills, run by a one-shot job before the API starts. A real expand-and-contract drill (the client to department API rename, T-32), a runbook (reversible vs forward-only, a migration that fails halfway, deploy order) and a CI check that applies the next migrations to a database that has rows. Missing: migrations as a CI/CD deployment stage.',
+    'Ordered, checksummed SQL migrations including backfills, run by a one-shot job before the API starts. A real expand-and-contract drill (the client to department API rename, T-32), a runbook (reversible vs forward-only, a migration that fails halfway, deploy order) and a CI check that applies the next migrations to a database that has rows. The deploy script runs the migrate image of the new tag first and stops the rollout if it fails (drilled with a migration that divides by zero: the old version kept serving).',
     ['T-46'],
   ),
   m(
