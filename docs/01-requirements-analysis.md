@@ -58,7 +58,7 @@ Classification key: **E** = explicit in brief · **I** = implied by the brief ·
 | FR-14 | False-positive path decided and documented (§3.6) | E | High | Explicit override request stores the question and records the override | Core, Docs | Integration test |
 | FR-15 | Every addition and edit recorded with who and when (§3.7) | E | Critical | Each create/edit writes a history row in the same transaction | DB schema, Core | Integration test |
 | FR-16 | Read a single question and its history | I | Medium | `GET /questions/:id`, `GET /questions/:id/history` | Core | Integration test |
-| FR-17 | Pagination with stable ordering on list/search | I | High | `limit/offset` (or cursor) with deterministic sort | Core | Integration test |
+| FR-17 | Pagination with stable ordering on list/search | I | High | `limit/offset` (or cursor) with deterministic sort. Built: cursor (keyset) paging since T-30, `offset` deprecated | Core | Integration test |
 | FR-18 | List available categories/tags so clients can build filters | I | High | `GET /tags` returns categories and values | Core | Integration test |
 
 ### 2.2 Security, validation, audit (brief §6)
@@ -86,7 +86,7 @@ These are not stated in the brief but follow directly from §3.4. Skipping them 
 | IMP-05 | A question's client is set at creation only (requires a grant for that client) and is **immutable afterwards** | High | Re-scoping would expose restricted content (and its history) to everyone, or hide it from its author | Tests: grant check on create; PATCH containing `clientId` → 400 |
 | IMP-06 | Fixed taxonomy: categories (and tag values) are seeded; clients cannot invent categories | High | "A tag category that doesn't exist" must be rejectable (§6) | Validation test |
 | IMP-07 | A rejected duplicate creates no question, so the audit trail needs an event that is not tied to a question row (nullable `question_id`) | High | Required to satisfy AUD-01 | Test |
-| IMP-08 | `clientId` as a filter parameter for an unpermitted client behaves like a nonexistent client | High | Else it is a client-existence oracle | Test |
+| IMP-08 | `departmentId` (formerly `clientId`) as a filter parameter for an unpermitted department behaves like a nonexistent client | High | Else it is a client-existence oracle | Test |
 
 ### 2.4 Recommended additions (R — mine, not in the brief)
 
@@ -226,7 +226,7 @@ erDiagram
 
 ### 6.4 Filter query shape
 
-Each selected category becomes one `EXISTS` on `question_tag` with `tag_id = ANY($ids)`: OR within a category, AND across categories. Combined with the visibility predicate and an optional full-text `@@ websearch_to_tsquery(...)` predicate, in one `WHERE` with `LIMIT/OFFSET`. Built: the page and the total count are two statements sharing that `WHERE` (keeps `total` correct past the last page). The alternatives I will weigh in Stage 2: `int[]` tag column + GIN (fast, but breaks referential integrity), JSONB tags (same problem), EAV (worse).
+Each selected category becomes one `EXISTS` on `question_tag` with `tag_id = ANY($ids)`: OR within a category, AND across categories. Combined with the visibility predicate and an optional full-text `@@ websearch_to_tsquery(...)` predicate, in one `WHERE` with a cursor condition and `LIMIT n+1` (T-30; it was `LIMIT/OFFSET`). Built: the page and the total count are two statements sharing that `WHERE` (keeps `total` correct past the last page). The alternatives I will weigh in Stage 2: `int[]` tag column + GIN (fast, but breaks referential integrity), JSONB tags (same problem), EAV (worse).
 
 ### 6.5 Duplicate rule (proposal)
 

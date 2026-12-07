@@ -53,7 +53,7 @@ export async function resetDb(db: Db) {
   const rows = await db.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
   const name = rows[0]?.name;
   if (!name?.endsWith('_test')) throw new Error(`refusing to truncate non-test database "${name}"`);
-  await db.$executeRaw`TRUNCATE audit_event, notification, question_tag, department_tag, question, tag, tag_category, department_grant, department, refresh_token, app_user CASCADE`;
+  await db.$executeRaw`TRUNCATE audit_event, notification, question_tag, department_tag, question, tag, tag_category, department_grant, department, refresh_token, idempotency_key, job_run, app_user CASCADE`;
 }
 
 // Cheap Argon2 parameters: fixtures need valid hashes, not strong ones.
@@ -136,9 +136,12 @@ export async function buildWorld(db: Db) {
     }
   }
   // Acme offers React and Node.js, Globex only React (Node.js is shared, React is not exclusive to Acme).
-  const link = (client: { id: string }, ...values: string[]) =>
+  const link = (department: { id: string }, ...values: string[]) =>
     db.departmentTag.createMany({
-      data: values.map((v) => ({ departmentId: client.id, tagId: tags.get(`technology:${v}`)! })),
+      data: values.map((v) => ({
+        departmentId: department.id,
+        tagId: tags.get(`technology:${v}`)!,
+      })),
     });
   await link(acme, 'react', 'nodejs');
   await link(globex, 'react');
@@ -154,7 +157,7 @@ export async function addQuestion(
     text: string;
     notes?: string;
     authorId: string;
-    clientId?: string | null;
+    departmentId?: string | null;
     tags?: string[];
     /** Defaults to APPROVED so visibility tests are not silently filtered by the review workflow. */
     status?: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -165,7 +168,7 @@ export async function addQuestion(
       text: q.text,
       answerNotes: q.notes ?? '',
       authorId: q.authorId,
-      departmentId: q.clientId ?? null,
+      departmentId: q.departmentId ?? null,
       status: q.status ?? 'APPROVED',
       tags: { create: (q.tags ?? []).map((t) => ({ tagId: world.tags.get(t)! })) },
     },
@@ -188,7 +191,7 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['post', '/api/auth/logout'],
   ['get', '/api/auth/me'],
   ['get', '/api/tags'],
-  ['get', '/api/clients'],
+  ['get', '/api/departments'],
   ['get', '/api/questions'],
   ['get', '/api/questions/summary'],
   ['get', '/api/notifications'],
@@ -199,18 +202,21 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['patch', `/api/questions/${UUID}`],
   ['delete', `/api/questions/${UUID}`],
   ['post', `/api/questions/${UUID}/review`],
+  ['get', '/api/keys'],
+  ['post', '/api/keys'],
+  ['delete', `/api/keys/${UUID}`],
   ['get', '/api/admin/users'],
   ['post', '/api/admin/users'],
   ['patch', `/api/admin/users/${UUID}`],
   ['delete', `/api/admin/users/${UUID}`],
   ['post', `/api/admin/users/${UUID}/restore`],
-  ['put', `/api/admin/users/${UUID}/clients`],
-  ['get', '/api/admin/clients'],
-  ['post', '/api/admin/clients'],
-  ['patch', `/api/admin/clients/${UUID}`],
-  ['delete', `/api/admin/clients/${UUID}`],
-  ['get', `/api/admin/clients/${UUID}/impact`],
-  ['post', `/api/admin/clients/${UUID}/restore`],
+  ['put', `/api/admin/users/${UUID}/departments`],
+  ['get', '/api/admin/departments'],
+  ['post', '/api/admin/departments'],
+  ['patch', `/api/admin/departments/${UUID}`],
+  ['delete', `/api/admin/departments/${UUID}`],
+  ['get', `/api/admin/departments/${UUID}/impact`],
+  ['post', `/api/admin/departments/${UUID}/restore`],
   ['get', '/api/admin/deleted-questions'],
   ['get', '/api/admin/tag-categories'],
   ['post', '/api/admin/tag-categories/seniority/tags'],
@@ -220,10 +226,10 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['get', '/api/admin/audit'],
   ['get', '/api/admin/audit/export'],
   ['post', `/api/admin/questions/${UUID}/restore`],
-  ['get', `/api/admin/clients/${UUID}/technologies`],
-  ['post', `/api/admin/clients/${UUID}/technologies`],
-  ['delete', `/api/admin/clients/${UUID}/technologies/${UUID}`],
-  ['post', `/api/admin/clients/${UUID}/technologies/${UUID}/restore`],
+  ['get', `/api/admin/departments/${UUID}/technologies`],
+  ['post', `/api/admin/departments/${UUID}/technologies`],
+  ['delete', `/api/admin/departments/${UUID}/technologies/${UUID}`],
+  ['post', `/api/admin/departments/${UUID}/technologies/${UUID}/restore`],
   ['patch', `/api/admin/technologies/${UUID}`],
   ['get', '/api/admin/technologies/other'],
   ['post', `/api/admin/technologies/${UUID}/archive`],

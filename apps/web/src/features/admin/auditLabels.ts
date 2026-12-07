@@ -24,6 +24,8 @@ export const AUDIT_LABEL: Record<string, string> = {
   TAG_UNLINKED: 'Technology removed from a department',
   TAG_ARCHIVED: 'Technology archived',
   TAG_RESTORED: 'Technology restored',
+  API_KEY_CREATED: 'API key created',
+  API_KEY_REVOKED: 'API key revoked',
 };
 
 /** The few facts worth reading at a glance; the full payload is one click away. */

@@ -86,14 +86,14 @@ describe('GET /admin/users', () => {
     expect((await get('/api/admin/users?active=true')).body.items).toHaveLength(8);
 
     // a department: the people granted it (an admin has no grants but sees everything, so is not listed)
-    expect(names(await get(`/api/admin/users?clientId=${world.acme.id}`))).toEqual([
+    expect(names(await get(`/api/admin/users?departmentId=${world.acme.id}`))).toEqual([
       'authorAcme',
       'plainAcme',
       'reviewer',
     ]);
 
     expect(
-      names(await get(`/api/admin/users?clientId=${world.acme.id}&role=AUTHOR&q=acme`)),
+      names(await get(`/api/admin/users?departmentId=${world.acme.id}&role=AUTHOR&q=acme`)),
     ).toEqual(['authorAcme']);
 
     // the filters page with the cursor like everything else
@@ -102,7 +102,7 @@ describe('GET /admin/users', () => {
   });
 
   it('rejects an unknown role, status or department id', async () => {
-    for (const qs of ['role=OWNER', 'active=maybe', 'clientId=not-a-uuid', 'role=A&role=B']) {
+    for (const qs of ['role=OWNER', 'active=maybe', 'departmentId=not-a-uuid', 'role=A&role=B']) {
       expect((await get(`/api/admin/users?${qs}`)).status, qs).toBe(400);
     }
   });

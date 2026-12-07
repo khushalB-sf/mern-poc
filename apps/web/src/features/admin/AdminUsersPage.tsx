@@ -50,8 +50,10 @@ function DeletedUsers() {
         Deleted users
       </h2>
       <p className="mb-3 mt-1 text-sm text-ink-soft">
-        They cannot sign in, and their questions and history are kept. A restored account comes back
-        switched off: edit it and tick Active when you want them back in.
+        They cannot sign in, and their questions and history are kept. You can restore an account
+        for 30 days after deleting it; after that its name and email are removed (their questions
+        then show &ldquo;Deleted user&rdquo;). A restored account comes back switched off: edit it
+        and tick Active when you want them back in.
       </p>
       {restore.isError && (
         <p role="alert" className="mb-3 text-sm font-medium text-danger">
@@ -125,7 +127,7 @@ export function AdminUsersPage() {
   const [editing, setEditing] = useState<AdminUser | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const filtered =
-    q !== '' || filters.role !== '' || filters.active !== '' || filters.clientId !== '';
+    q !== '' || filters.role !== '' || filters.active !== '' || filters.departmentId !== '';
   const clear = () => {
     setTyped('');
     setFilters(NO_USER_FILTERS);
@@ -183,8 +185,8 @@ export function AdminUsersPage() {
         </FilterSelect>
         <FilterSelect
           label="Department"
-          value={filters.clientId}
-          onChange={(v) => setFilters({ ...filters, clientId: v })}
+          value={filters.departmentId}
+          onChange={(v) => setFilters({ ...filters, departmentId: v })}
         >
           <option value="">All departments</option>
           {departments.data?.map((d) => (
@@ -252,7 +254,7 @@ export function AdminUsersPage() {
                   {u.role === 'ADMIN' ? (
                     <span className="text-ink-soft">All departments</span>
                   ) : (
-                    u.clients.map((c) => c.name).join(', ') || 'None'
+                    u.departments.map((c) => c.name).join(', ') || 'None'
                   )}
                 </td>
                 <td className={CELL}>
@@ -329,7 +331,8 @@ export function AdminUsersPage() {
       >
         <p>
           {deleting?.name} will no longer be able to sign in and will disappear from this list.
-          Their questions and history are kept, and you can restore the account later.
+          Their questions and history are kept. You can restore the account for 30 days; after that
+          their name and email are removed.
         </p>
       </ConfirmDialog>
     </Page>

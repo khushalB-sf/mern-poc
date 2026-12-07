@@ -42,6 +42,15 @@ export const violations = (rel: string, code: string) =>
     ? []
     : [rel];
 
+// Reading the CALLER's role to decide anything. The target of an admin action (`current.role`) is data, not a permission.
+const ROLE_RULE = /\b(actor|req\.user!?|me)\.role\b|\brequireRole\s*\(/;
+export const roleViolations = (rel: string, code: string) =>
+  rel.startsWith('policy/') ||
+  SKIP_DIRS.some((d) => rel.startsWith(`${d}/`)) ||
+  !ROLE_RULE.test(code)
+    ? []
+    : [rel];
+
 describe('architecture guard: only question.repo.ts touches the question tables', () => {
   it('no other source file references them', () => {
     const bad = files(SRC).flatMap((f) => violations(relative(SRC, f), readFileSync(f, 'utf8')));
@@ -59,6 +68,30 @@ describe('architecture guard: only question.repo.ts touches the question tables'
     ]);
     expect(violations('modules/questions/question.repo.ts', 'db.question.findMany()')).toEqual([]);
     expect(violations('modules/x.ts', 'db.appUser.findMany() // audit_event.question_id')).toEqual(
+      [],
+    );
+  });
+
+  it("no authorization decision outside src/policy (T-34): nobody reads the caller's role elsewhere", () => {
+    const bad = files(SRC).flatMap((f) =>
+      roleViolations(relative(SRC, f), readFileSync(f, 'utf8')),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it('the role guard itself bites', () => {
+    expect(roleViolations('modules/x.ts', "if (actor.role === 'ADMIN') {}")).toEqual([
+      'modules/x.ts',
+    ]);
+    expect(roleViolations('modules/x.ts', "if (req.user!.role !== 'USER') {}")).toEqual([
+      'modules/x.ts',
+    ]);
+    expect(roleViolations('modules/x.ts', "router.use(requireRole('ADMIN'))")).toEqual([
+      'modules/x.ts',
+    ]);
+    expect(roleViolations('policy/index.ts', "if (actor.role === 'ADMIN') {}")).toEqual([]);
+    // Data about ANOTHER user (the last-admin rule) is an invariant of the user module, not a permission.
+    expect(roleViolations('modules/admin/users.ts', "if (current.role === 'ADMIN') {}")).toEqual(
       [],
     );
   });
@@ -124,7 +157,7 @@ describe('SEC-02: there is no anonymous path', () => {
     for (const [method, path] of [
       ['get', '/api/auth/me'],
       ['get', '/api/tags'],
-      ['get', '/api/clients'],
+      ['get', '/api/departments'],
       ['get', '/api/questions'],
     ] as const) {
       expect((await request(app)[method](path).set('Cookie', cookie)).status).toBe(200);

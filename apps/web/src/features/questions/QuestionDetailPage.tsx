@@ -74,13 +74,13 @@ export function QuestionDetailPage() {
           <article
             className={
               'rounded-xl border border-l-4 border-line bg-surface p-5 shadow-sm sm:p-7 ' +
-              (q.client ? 'border-l-restricted-edge' : '')
+              (q.department ? 'border-l-restricted-edge' : '')
             }
           >
             <h1 className="font-serif text-3xl font-semibold leading-snug">{q.text}</h1>
             <div className="mt-4 flex flex-wrap items-center gap-1.5">
               <StatusBadge status={q.status} />
-              {q.client && <ClientBadge name={q.client.name} />}
+              {q.department && <ClientBadge name={q.department.name} />}
               {q.tags.map((t) => (
                 <TagChip
                   key={`${t.category}:${t.value}`}

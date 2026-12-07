@@ -1,7 +1,18 @@
 import type { Logger } from 'pino';
 import type { InputJsonValue } from '../../generated/prisma/internal/prismaNamespace.js';
 import type { Db } from '../../db/prisma.js';
-import { AppError, forbidden, notFound } from '../../http/errors.js';
+import { AppError, notFound } from '../../http/errors.js';
+import { claimKey, releaseKey, storeResult, type Idem } from '../../http/idempotency.js';
+import {
+  canDelete,
+  canEdit,
+  canReview,
+  createdApproved,
+  departmentGrantFilter,
+  editNeedsReview,
+  enforce,
+} from '../../policy/index.js';
+import type { Notifier, NotifyJob } from '../../queue.js';
 import { listHistory, recordAudit } from '../audit/audit.repo.js';
 import { resolveTagIds } from '../tags/tags.js';
 import type { AuthUser } from '../../types/express.js';
@@ -24,7 +35,7 @@ export const DUPLICATE_THRESHOLD = 0.6;
 export interface CreateInput {
   text: string;
   answerNotes: string;
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   tags: string[];
   confirmNotDuplicate: boolean;
 }
@@ -43,56 +54,80 @@ export async function createQuestion(
   log: Logger,
   actor: AuthUser,
   input: CreateInput,
-): Promise<QuestionView> {
-  if (input.clientId) {
-    // Ungranted (or deleted) looks exactly like nonexistent: no client-existence oracle. Admins need no grant.
-    const client = await db.department.findFirst({
+  idem?: Idem,
+): Promise<{ question: QuestionView; replayed: boolean }> {
+  if (input.departmentId) {
+    // Ungranted (or deleted) looks exactly like nonexistent: no department-existence oracle. Admins need no grant.
+    const department = await db.department.findFirst({
       where: {
-        id: input.clientId,
+        id: input.departmentId,
         deletedAt: null,
-        ...(actor.role === 'ADMIN' ? {} : { grants: { some: { userId: actor.id } } }),
+        ...departmentGrantFilter(actor),
       },
       select: { id: true },
     });
-    if (!client) throw notFound('Client not found');
+    if (!department) throw notFound('Department not found');
   }
-  const tagIds = await resolveTagIds(db, input.tags, [], input.clientId ?? null);
+  const tagIds = await resolveTagIds(db, input.tags, [], input.departmentId ?? null);
 
   // The duplicate check runs inside the transaction, after taking a lock on this text, so two people saving
   // the same question at the same moment cannot both pass it. Compared only against questions this actor
   // can see (IMP-04).
-  const outcome = await db.$transaction(async (tx) => {
-    await lockQuestionText(tx, input.text);
-    const matches = await findSimilarQuestions(tx, actor, input.text, DUPLICATE_THRESHOLD);
-    if (matches.length > 0 && !input.confirmNotDuplicate) return { id: null, matches };
+  // With an Idempotency-Key the claim comes first, in this same transaction: a retry of a create that succeeded replays the stored
+  // answer instead of being refused as a duplicate of itself (T-42).
+  const outcome = await db.$transaction(
+    async (
+      tx,
+    ): Promise<
+      { replay: QuestionView } | { duplicate: SimilarQuestion[] } | { question: QuestionView }
+    > => {
+      const stored = idem && (await claimKey(tx, idem));
+      if (stored) {
+        // A replay answers with the question as the caller may see it NOW, exactly like a GET: if it has since been deleted or
+        // hidden from them that is a 404, not a copy kept from earlier (QA F1). Only the id was stored.
+        const replay = await getVisibleQuestion(tx, actor, stored.id);
+        if (!replay) throw notFound('Question not found');
+        return { replay };
+      }
+      await lockQuestionText(tx, input.text);
+      const matches = await findSimilarQuestions(tx, actor, input.text, DUPLICATE_THRESHOLD);
+      if (matches.length > 0 && !input.confirmNotDuplicate) {
+        // Refused, nothing changed: give the key back so the same form can resubmit with "this is not a duplicate".
+        if (idem) await releaseKey(tx, idem);
+        return { duplicate: matches };
+      }
 
-    const created = await insertQuestion(tx, {
-      text: input.text,
-      answerNotes: input.answerNotes,
-      authorId: actor.id,
-      clientId: input.clientId ?? null,
-      tagIds,
-      approvedBy: actor.role === 'ADMIN' ? actor.id : undefined, // an admin's question needs no review
-    });
-    if (matches.length > 0) {
+      const created = await insertQuestion(tx, {
+        text: input.text,
+        answerNotes: input.answerNotes,
+        authorId: actor.id,
+        departmentId: input.departmentId ?? null,
+        tagIds,
+        approvedBy: createdApproved(actor) ? actor.id : undefined,
+      });
+      if (matches.length > 0) {
+        await recordAudit(tx, log, {
+          type: 'DUPLICATE_OVERRIDDEN',
+          actorId: actor.id,
+          questionId: created,
+          payload: { matches },
+        });
+      }
       await recordAudit(tx, log, {
-        type: 'DUPLICATE_OVERRIDDEN',
+        type: 'QUESTION_CREATED',
         actorId: actor.id,
         questionId: created,
-        payload: { matches },
+        // The audit key stays `clientId` on purpose (T-32 decision 4): the log is append-only, so old rows use it.
+        payload: { text: input.text, clientId: input.departmentId ?? null, tags: input.tags },
       });
-    }
-    await recordAudit(tx, log, {
-      type: 'QUESTION_CREATED',
-      actorId: actor.id,
-      questionId: created,
-      payload: { text: input.text, clientId: input.clientId ?? null, tags: input.tags },
-    });
-    return { id: created, matches };
-  });
-  if (outcome.id === null) await rejectDuplicate(db, log, actor, input.text, outcome.matches);
-  const id = outcome.id!;
-  return (await getVisibleQuestion(db, actor, id))!;
+      const question = (await getVisibleQuestion(tx, actor, created))!;
+      if (idem) await storeResult(tx, idem, { id: created });
+      return { question };
+    },
+  );
+  if ('replay' in outcome) return { question: outcome.replay, replayed: true };
+  if ('duplicate' in outcome) return rejectDuplicate(db, log, actor, input.text, outcome.duplicate);
+  return { question: outcome.question, replayed: false };
 }
 
 /** The refusal is committed on its own, after the transaction rolled back: the attempt must leave a trace (AUD-01). */
@@ -128,9 +163,8 @@ export async function updateQuestion(
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
 
-    // 2. Then role: an admin edits anything; an author edits their own; everyone else (reviewers included) is read-only.
-    const isAdmin = actor.role === 'ADMIN';
-    if (!isAdmin && (actor.role !== 'AUTHOR' || current.author.id !== actor.id)) throw forbidden();
+    // 2. Then the policy: role and ownership (src/policy).
+    enforce(canEdit(actor, { authorId: current.author.id, status: current.status }));
 
     // 3. Then freshness: the question must be what the editor was looking at (a lost update is a 409).
     if (
@@ -153,7 +187,12 @@ export async function updateQuestion(
     }
     let tagIds: string[] | undefined;
     if (patch.tags !== undefined) {
-      tagIds = await resolveTagIds(tx, patch.tags, tagKeys(current), current.client?.id ?? null);
+      tagIds = await resolveTagIds(
+        tx,
+        patch.tags,
+        tagKeys(current),
+        current.department?.id ?? null,
+      );
       const next = [...new Set(patch.tags)].sort();
       if (next.join() !== tagKeys(current).join()) {
         changes.tags = { from: tagKeys(current), to: next };
@@ -174,7 +213,7 @@ export async function updateQuestion(
       text: patch.text,
       answerNotes: patch.answerNotes,
       tagIds: changes.tags ? tagIds : undefined,
-      resubmit: !isAdmin,
+      resubmit: editNeedsReview(actor),
     });
     if (overridden.length > 0) {
       await recordAudit(tx, log, {
@@ -213,20 +252,25 @@ export async function reviewQuestion(
   actor: AuthUser,
   id: string,
   input: ReviewInput,
-): Promise<QuestionView> {
-  return db.$transaction(async (tx) => {
+  idem?: Idem,
+  notifier?: Notifier,
+): Promise<{ question: QuestionView; replayed: boolean }> {
+  let toNotify: NotifyJob | undefined;
+  const result = await db.$transaction(async (tx) => {
+    // A retry of a review that went through is answered with that review's result, not with "already reviewed" (T-42).
+    const stored = idem && (await claimKey(tx, idem));
+    if (stored) {
+      // Not a free read of an old answer: the caller must still see this question and still be allowed to review it (QA F1).
+      // `PENDING` because the decision is already made; what is asked is whether this person may make one at all.
+      const seen = await getVisibleQuestion(tx, actor, id);
+      if (!seen) throw notFound('Question not found');
+      enforce(canReview(actor, { authorId: seen.author.id, status: 'PENDING' }));
+      return { question: seen, replayed: true };
+    }
     await lockQuestion(tx, id); // two reviewers deciding at once: the second sees the first's result
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
-    const isAdmin = actor.role === 'ADMIN';
-    if (!isAdmin && actor.role !== 'REVIEWER') throw forbidden();
-    // A role can change after a question was written, so "reviewer" does not rule out "author".
-    if (!isAdmin && current.author.id === actor.id) {
-      throw forbidden('You cannot review your own question');
-    }
-    if (!isAdmin && current.status !== 'PENDING') {
-      throw new AppError(409, 'NOT_PENDING', 'This question has already been reviewed');
-    }
+    enforce(canReview(actor, { authorId: current.author.id, status: current.status }));
 
     const note = input.note || null;
     await setReviewDecision(tx, id, {
@@ -237,13 +281,15 @@ export async function reviewQuestion(
     });
     // Tell the author (not a reviewer who is deciding their own, which only an admin may do).
     if (current.author.id !== actor.id) {
-      await tx.notification.create({
-        data: {
-          userId: current.author.id,
-          type: input.decision === 'APPROVED' ? 'QUESTION_APPROVED' : 'QUESTION_REJECTED',
-          questionId: id,
-        },
-      });
+      const n: NotifyJob = {
+        userId: current.author.id,
+        type: input.decision === 'APPROVED' ? 'QUESTION_APPROVED' : 'QUESTION_REJECTED',
+        questionId: id,
+      };
+      // Without a queue the row is part of the transaction (decision, audit row and notification commit together or not at all).
+      // With one it is added AFTER the commit, below: a job added here and then rolled back would deliver news of a decision that never happened.
+      if (notifier) toNotify = n;
+      else await tx.notification.create({ data: n });
     }
     await recordAudit(tx, log, {
       type: input.decision === 'APPROVED' ? 'QUESTION_APPROVED' : 'QUESTION_REJECTED',
@@ -251,8 +297,22 @@ export async function reviewQuestion(
       questionId: id,
       payload: { note },
     });
-    return (await getVisibleQuestion(tx, actor, id))!;
+    const question = (await getVisibleQuestion(tx, actor, id))!;
+    if (idem) await storeResult(tx, idem, { id });
+    return { question, replayed: false };
   });
+  // Committed. The cost of the queue is this window: a crash between the commit and the line below loses the notification (T-45,
+  // docs/201). If Redis cannot be reached the row is inserted directly: a review never fails, or loses its notification, because of the queue.
+  if (notifier && toNotify) {
+    try {
+      const { question: decided } = result;
+      await notifier.enqueue(toNotify, `${id}-${decided.updatedAt.getTime()}`);
+    } catch (err) {
+      log.error({ err }, 'notification queue unavailable: inserting the notification directly');
+      await db.notification.create({ data: toNotify });
+    }
+  }
+  return result;
 }
 
 /** Soft delete (admin: any question; author: their own until approved): it vanishes from every list and lookup, its history is kept. */
@@ -261,10 +321,7 @@ export async function deleteQuestion(db: Db, log: Logger, actor: AuthUser, id: s
     await lockQuestion(tx, id);
     const current = await getVisibleQuestion(tx, actor, id);
     if (!current) throw notFound('Question not found');
-    // An admin may delete anything. An author may withdraw their own question until it is approved:
-    // approved questions are shared content, so only an admin removes those.
-    const ownUnapproved = current.author.id === actor.id && current.status !== 'APPROVED';
-    if (actor.role !== 'ADMIN' && !ownUnapproved) throw forbidden();
+    enforce(canDelete(actor, { authorId: current.author.id, status: current.status }));
     await softDeleteQuestion(tx, id);
     await recordAudit(tx, log, {
       type: 'QUESTION_DELETED',

@@ -12,7 +12,7 @@ import { canCreate, canEdit, isAdmin, useMe } from '../auth/hooks';
 import { DuplicateDialog } from './components/DuplicateDialog';
 import {
   refreshTaxonomy,
-  useClients,
+  useMyDepartments,
   useCreateQuestion,
   useQuestion,
   useTags,
@@ -21,7 +21,7 @@ import {
 import { isTagConflict, TAG_CONFLICT_MESSAGE } from '../../shared/api/errors';
 import { QuestionForm, type FormValues } from './QuestionForm';
 
-const EMPTY: FormValues = { text: '', answerNotes: '', tags: [], clientId: '' };
+const EMPTY: FormValues = { text: '', answerNotes: '', tags: [], departmentId: '' };
 type FieldErrors = Partial<Record<keyof FormValues, string>>;
 
 /** Turns an API failure into field errors and/or one message above the form. */
@@ -41,7 +41,17 @@ function explain(e: unknown): { formError?: string; fields?: FieldErrors } {
   if (isTagConflict(e)) return { formError: TAG_CONFLICT_MESSAGE };
   if (e.code.startsWith('UNKNOWN_TAG'))
     return { formError: `${e.message}. Reload the page to get the latest tags.` };
-  if (e.status === 404) return { fields: { clientId: "That department isn't available to you." } };
+  if (e.status === 404) {
+    // Two different 404s: the department picked on a new question, or (on an edit) the question itself, which someone deleted
+    // while the form was open. The second used to be shown as an error on a department field the edit form does not have,
+    // so the person saw nothing at all (found with the two-tabs journeys, T-33).
+    return e.message.startsWith('Department')
+      ? { fields: { departmentId: "That department isn't available to you." } }
+      : {
+          formError:
+            'This question no longer exists: someone deleted it while you were editing. Your changes were not saved.',
+        };
+  }
   if (e.status === 403)
     return { formError: 'Your account has read-only access, so you cannot do this.' };
   if (e.status === 429) return { formError: 'Too many requests. Wait a moment, then try again.' };
@@ -53,7 +63,7 @@ export function QuestionFormPage({ mode }: { mode: 'create' | 'edit' }) {
   useDocumentTitle(mode === 'create' ? 'Add question' : 'Edit question');
   const { data: me } = useMe();
   const tags = useTags();
-  const clients = useClients();
+  const departments = useMyDepartments();
   const existing = useQuestion(mode === 'edit' ? id : '');
 
   if (!me) return null; // RequireAuth guarantees a user; this narrows the type
@@ -68,16 +78,16 @@ export function QuestionFormPage({ mode }: { mode: 'create' | 'edit' }) {
     );
   }
 
-  if (tags.isPending || clients.isPending || (mode === 'edit' && existing.isPending)) {
+  if (tags.isPending || departments.isPending || (mode === 'edit' && existing.isPending)) {
     return <PageSpinner label="Loading form" />;
   }
-  if (tags.isError || clients.isError) {
+  if (tags.isError || departments.isError) {
     return (
       <Shell title="Add question">
         <ErrorState
           onRetry={() => {
             void tags.refetch();
-            void clients.refetch();
+            void departments.refetch();
           }}
         >
           The form's options didn't load.
@@ -110,12 +120,12 @@ export function QuestionFormPage({ mode }: { mode: 'create' | 'edit' }) {
   }
 
   return mode === 'create' ? (
-    <CreateView categories={tags.data} clients={clients.data} admin={isAdmin(me)} />
+    <CreateView categories={tags.data} departments={departments.data} admin={isAdmin(me)} />
   ) : (
     <EditView
       question={existing.data!}
       categories={tags.data}
-      clients={clients.data}
+      departments={departments.data}
       admin={isAdmin(me)}
     />
   );
@@ -125,11 +135,11 @@ type Categories = NonNullable<ReturnType<typeof useTags>['data']>;
 
 function CreateView({
   categories,
-  clients,
+  departments,
   admin,
 }: {
   categories: Categories;
-  clients: NonNullable<ReturnType<typeof useClients>['data']>;
+  departments: NonNullable<ReturnType<typeof useMyDepartments>['data']>;
   admin: boolean;
 }) {
   const navigate = useNavigate();
@@ -151,7 +161,7 @@ function CreateView({
         text: values.text,
         answerNotes: values.answerNotes,
         tags: values.tags,
-        clientId: values.clientId || undefined,
+        departmentId: values.departmentId || undefined,
         confirmNotDuplicate,
       },
       {
@@ -181,7 +191,7 @@ function CreateView({
         mode="create"
         defaultValues={EMPTY}
         categories={categories}
-        clients={clients}
+        departments={departments}
         submitting={create.isPending && !duplicate}
         formError={formError}
         serverErrors={serverErrors}
@@ -204,12 +214,12 @@ function CreateView({
 function EditView({
   question,
   categories,
-  clients,
+  departments,
   admin,
 }: {
   question: Question;
   categories: Categories;
-  clients: NonNullable<ReturnType<typeof useClients>['data']>;
+  departments: NonNullable<ReturnType<typeof useMyDepartments>['data']>;
   admin: boolean;
 }) {
   const navigate = useNavigate();
@@ -268,11 +278,11 @@ function EditView({
           text: question.text,
           answerNotes: question.answerNotes,
           tags: question.tags.map((t) => `${t.category}:${t.value}`),
-          clientId: question.client?.id ?? '',
+          departmentId: question.department?.id ?? '',
         }}
         categories={categories}
-        clients={clients}
-        lockedClientName={question.client?.name}
+        departments={departments}
+        lockedDepartmentName={question.department?.name}
         submitting={update.isPending}
         formError={formError}
         serverErrors={serverErrors}

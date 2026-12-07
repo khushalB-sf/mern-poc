@@ -22,6 +22,10 @@ export const routes: RouteObject[] = [
         path: 'how-it-works',
         ...page(() => import('../features/how-it-works/HowItWorksPage'), 'HowItWorksPage'),
       },
+      {
+        path: '201-tasks',
+        ...page(() => import('../features/how-it-works/Tasks201Page'), 'Tasks201Page'),
+      },
     ],
   },
   {

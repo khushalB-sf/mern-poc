@@ -4,6 +4,7 @@ import { z } from 'zod';
 // .env lives at the repo root for local dev; in Docker the variables come from the environment.
 loadDotenv({ path: '../../.env', quiet: true });
 
+/** The demo password printed in the README. It is not a default of anything: it is only ever used when someone writes it down (T-43). */
 export const DEFAULT_SEED_PASSWORD = 'Passw0rd!demo';
 
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -40,13 +41,29 @@ const schema = z.object({
   RATE_LIMIT_OTHER_PER_MIN: z.coerce.number().int().min(1).default(120),
   // Per client IP, for /auth/refresh and /auth/logout (no user is known yet when they are called).
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).default(30),
+  // Per client IP, for /health* and /metrics (nobody is signed in). A platform probe is a few calls a minute, so this is far above
+  // real use; it only exists so an anonymous flood is refused, and a 429 is logged where a successful probe is not.
+  RATE_LIMIT_PROBE_PER_MIN: z.coerce.number().int().min(1).default(600),
   // Serves Swagger UI at /api/docs and the spec at /api/openapi.json (public: it describes the contract only).
   // Default: on except in production, so a deployment does not publish its API contract by accident.
   DOCS_ENABLED: bool.optional(),
   // A query running longer than this is cancelled, so one pathological search cannot hold a connection (0 = off).
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(15_000),
+  // How long a request waits to get a database connection (connecting, or queuing behind a full pool) before it fails with a 503
+  // instead of waiting for ever. It must stay below DB_STATEMENT_TIMEOUT_MS (docs/201/T-41-resilience.md has the whole budget).
+  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
   // Bearer token for GET /api/metrics (Prometheus). Unset = the endpoint does not exist.
   METRICS_TOKEN: z.string().min(16, 'must be at least 16 characters').optional(),
+  // Tracing and telemetry (T-39). Off by default: with `off` the OpenTelemetry packages are never even loaded and nothing
+  // leaves the process. `azure` sends traces to Application Insights and needs the connection string below.
+  TELEMETRY: z.enum(['off', 'azure']).default('off'),
+  // A SECRET (it holds the instrumentation key): never logged, never echoed in an error.
+  APPLICATIONINSIGHTS_CONNECTION_STRING: z
+    .string()
+    .regex(/InstrumentationKey=[0-9a-fA-F-]{36}/, 'must contain InstrumentationKey=<guid>')
+    .optional(),
+  // Sampling is the volume control: at most this many traces a second are kept, whatever callers claim in their traceparent.
+  TELEMETRY_TRACES_PER_SECOND: z.coerce.number().min(0.1).max(1000).default(5),
   // The first admin of a real deployment (created once, when there is no active admin).
   // Shared store for rate limits, so several API processes count together. Unset: in-memory, per process.
   REDIS_URL: z
@@ -56,7 +73,8 @@ const schema = z.object({
   ADMIN_EMAIL: z.email().max(254).optional(),
   ADMIN_PASSWORD: z.string().min(12, 'must be at least 12 characters').max(200).optional(),
   SEED_ON_START: bool.default(false),
-  SEED_PASSWORD: z.string().min(8).default(DEFAULT_SEED_PASSWORD),
+  // No default (T-43): a default is what a deployment gets by doing nothing. Required, below, when SEED_ON_START is true.
+  SEED_PASSWORD: z.string().min(8).optional(),
 });
 
 export type Config = Omit<z.infer<typeof schema>, 'DOCS_ENABLED'> & { DOCS_ENABLED: boolean };
@@ -83,12 +101,23 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
   ) {
     throw new Error('Replace the dev-only JWT secrets before enabling COOKIE_SECURE');
   }
+  if (parsed.data.TELEMETRY === 'azure' && !parsed.data.APPLICATIONINSIGHTS_CONNECTION_STRING) {
+    throw new Error('TELEMETRY=azure needs APPLICATIONINSIGHTS_CONNECTION_STRING');
+  }
   if (Boolean(parsed.data.ADMIN_EMAIL) !== Boolean(parsed.data.ADMIN_PASSWORD)) {
     throw new Error(
       'ADMIN_EMAIL and ADMIN_PASSWORD must be set together (ADMIN_PASSWORD is missing or ADMIN_EMAIL is)',
     );
   }
-  // https deployment must not seed demo accounts with the published default password.
+  // Seeding needs a password that someone wrote down. There is nothing to fall back on, so a stale .env (SEED_ON_START=true
+  // from an old copy) stops the migrate job with a message that says what to do, instead of creating accounts with a known password.
+  if (parsed.data.SEED_ON_START && !parsed.data.SEED_PASSWORD) {
+    throw new Error(
+      'SEED_ON_START=true needs SEED_PASSWORD, the password every demo account will share (8+ characters). ' +
+        'Set it in .env (.env.example has the demo value), or set SEED_ON_START=false and use ADMIN_EMAIL and ADMIN_PASSWORD for a real first admin',
+    );
+  }
+  // https deployment must not seed demo accounts with the published password.
   if (
     COOKIE_SECURE &&
     parsed.data.SEED_ON_START &&

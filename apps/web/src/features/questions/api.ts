@@ -1,6 +1,6 @@
 import { apiFetch } from '../../shared/api/client';
 import type {
-  Client,
+  DepartmentRef,
   HistoryItem,
   Question,
   QuestionPage,
@@ -22,19 +22,21 @@ export const listTags = (signal?: AbortSignal, forFilter = false) =>
     signal,
   }).then((r) => r.categories);
 
-export const listClients = (signal?: AbortSignal) =>
-  apiFetch<{ items: Client[] }>('/clients', { signal }).then((r) => r.items);
+export const listMyDepartments = (signal?: AbortSignal) =>
+  apiFetch<{ items: DepartmentRef[] }>('/departments', { signal }).then((r) => r.items);
 
 export interface QuestionInput {
   text: string;
   answerNotes: string;
   tags: string[];
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   confirmNotDuplicate?: boolean;
 }
 
-export const createQuestion = (body: QuestionInput) =>
-  apiFetch<{ question: Question }>('/questions', { method: 'POST', body }).then((r) => r.question);
+export const createQuestion = (body: QuestionInput, idempotencyKey?: string) =>
+  apiFetch<{ question: Question }>('/questions', { method: 'POST', body, idempotencyKey }).then(
+    (r) => r.question,
+  );
 
 export const deleteQuestion = (id: string) =>
   apiFetch<void>(`/questions/${id}`, { method: 'DELETE' });
@@ -42,10 +44,13 @@ export const deleteQuestion = (id: string) =>
 export const reviewQuestion = (
   id: string,
   body: { decision: 'APPROVED' | 'REJECTED'; note: string },
+  idempotencyKey?: string,
 ) =>
-  apiFetch<{ question: Question }>(`/questions/${id}/review`, { method: 'POST', body }).then(
-    (r) => r.question,
-  );
+  apiFetch<{ question: Question }>(`/questions/${id}/review`, {
+    method: 'POST',
+    body,
+    idempotencyKey,
+  }).then((r) => r.question);
 
 export const updateQuestion = (
   id: string,

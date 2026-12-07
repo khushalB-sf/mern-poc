@@ -172,7 +172,7 @@ export const FEATURES: Feature[] = [
         where: 'web · features/questions/hooks.ts, api.ts',
         code: {
           label: 'The request',
-          text: 'GET /api/questions?q=react+hooks&tags=technology:react&limit=20&offset=0',
+          text: 'GET /api/questions?q=react+hooks&tags=technology:react&limit=20',
         },
       },
       {
@@ -184,7 +184,7 @@ export const FEATURES: Feature[] = [
           SESSION,
           RATE,
           {
-            text: 'The query has the right shape: q up to 200 characters, limit 1 to 50, offset 0 to 10,000, and no unknown fields. Deeper than offset 10,000, the list asks you to narrow your search.',
+            text: 'The query has the right shape: q up to 200 characters, limit 1 to 50, an optional cursor (a malformed one is refused), and no unknown fields.',
             fail: '400 VALIDATION_ERROR',
           },
         ],
@@ -220,9 +220,10 @@ WHERE ( q.department_id IS NULL                      -- global, or
                    WHERE g.user_id = $you AND g.department_id = q.department_id) )
   AND <full-text match on text and notes>        -- only if you typed a search
   AND EXISTS (<has one of the chosen tags>)      -- one per tag category
-ORDER BY relevance, newest first
-LIMIT 20 OFFSET 0;
--- the same WHERE runs again as count(*) for the total`,
+  AND (relevance, created_at, id) < (<cursor>)   -- only on page 2 and later: after the last row you saw
+ORDER BY relevance, newest first, id             -- the id settles ties, so the order is always the same
+LIMIT 21;                                        -- one extra row tells us there is a next page
+-- the same WHERE (without the cursor line) runs again as count(*) for the total`,
         },
         rows: [
           {
@@ -245,7 +246,7 @@ LIMIT 20 OFFSET 0;
       {
         title: 'You click a question in the list',
         detail:
-          'The page shows the question, its tags and its edit history. It also shows a badge if the question is restricted to a client. The Edit button appears only if your role allows it.',
+          'The page shows the question, its tags and its edit history. It also shows a badge if the question is restricted to a department. The Edit button appears only if your role allows it.',
         where: 'web · features/questions/QuestionDetailPage.tsx',
       },
       {
@@ -325,7 +326,7 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
           label: 'The request body',
           text: `{ "text": "…", "answerNotes": "…",
   "tags": ["technology:react"],
-  "clientId": "…",                 // optional: no client means global
+  "departmentId": "…",             // optional: no department means global
   "confirmNotDuplicate": false }`,
         },
       },
@@ -351,7 +352,7 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
         where: 'api · modules/questions/service.ts → createQuestion()',
         checks: [
           {
-            text: 'If you chose a client, you hold a grant for it (permission to see that client). A client you have no grant for looks exactly like one that does not exist.',
+            text: 'If you chose a department, you hold a grant for it (permission to see that department). A department you have no grant for looks exactly like one that does not exist.',
             fail: '404 NOT_FOUND',
           },
           {
@@ -383,7 +384,7 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
           {
             table: 'audit_event',
             action: 'INSERT',
-            row: 'type = QUESTION_CREATED · actor_id = you · payload = text, client, tags',
+            row: 'type = QUESTION_CREATED · actor_id = you · payload = text, clientId, tags (the audit log keeps the old key name: it is append-only)',
           },
           {
             table: 'audit_event',
@@ -414,7 +415,7 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
             <Code>useUpdateQuestion</Code> calls <Code>PATCH /api/questions/:id</Code> with text,
             notes and tags. It also sends <Code>expectedUpdatedAt</Code>, the version you opened. If
             you chose to save past a near-duplicate, it sends <Code>confirmNotDuplicate</Code> too.{' '}
-            <Code>clientId</Code> is not part of the request. On success the cached lists, the
+            <Code>departmentId</Code> is not part of the request. On success the cached lists, the
             question and its history are marked stale, so they reload.
           </>
         ),
@@ -589,8 +590,8 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
         detail: (
           <>
             <Code>useAddDepartmentTechnology</Code> calls{' '}
-            <Code>POST /api/admin/clients/:id/technologies</Code> with a label. The lists, filters
-            and question forms are marked stale, so they reload and pick up the change.
+            <Code>POST /api/admin/departments/:id/technologies</Code> with a label. The lists,
+            filters and question forms are marked stale, so they reload and pick up the change.
           </>
         ),
         where: 'web · features/admin/hooks.ts, api.ts',
@@ -673,9 +674,9 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
         title: 'React asks for the impact, then deletes',
         detail: (
           <>
-            <Code>GET /api/admin/clients/:id/impact</Code> fills the dialog.{' '}
-            <Code>DELETE /api/admin/clients/:id</Code> does the delete. Restore is{' '}
-            <Code>POST /api/admin/clients/:id/restore</Code>.
+            <Code>GET /api/admin/departments/:id/impact</Code> fills the dialog.{' '}
+            <Code>DELETE /api/admin/departments/:id</Code> does the delete. Restore is{' '}
+            <Code>POST /api/admin/departments/:id/restore</Code>.
           </>
         ),
         where: 'web · features/admin/hooks.ts, api.ts',
@@ -694,7 +695,7 @@ SELECT … FROM audit_event WHERE question_id = $1 ORDER BY at;`,
         title: 'Work out what only this department used',
         detail:
           'A technology is exclusive when no other live department uses it. Those technologies are archived, and each is marked as archived by this deletion. So a restore brings back exactly those. It also brings back any technology that an earlier deletion archived and that this department also uses. It leaves anything an admin archived by hand alone.',
-        where: 'api · modules/admin/service.ts → deleteClient(), restoreClient()',
+        where: 'api · modules/admin/departments.ts → deleteDepartment(), restoreDepartment()',
         checks: [
           { text: 'The department exists and is not already deleted.', fail: '404 NOT_FOUND' },
         ],

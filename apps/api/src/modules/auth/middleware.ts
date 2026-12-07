@@ -1,8 +1,9 @@
 import type { RequestHandler } from 'express';
 import type { Db } from '../../db/prisma.js';
 import type { Config } from '../../config/env.js';
-import { forbidden, unauthorized } from '../../http/errors.js';
-import type { Role } from '../../generated/prisma/enums.js';
+import { unauthorized } from '../../http/errors.js';
+import { enforce, keyMayCall } from '../../policy/index.js';
+import { authenticateKey } from '../keys/keys.js';
 import { ACCESS_COOKIE } from './cookies.js';
 import { verifyAccess } from './tokens.js';
 
@@ -12,6 +13,18 @@ import { verifyAccess } from './tokens.js';
  */
 export function requireAuth(db: Db, config: Config): RequestHandler {
   return async (req, _res, next) => {
+    // A request that carries an Authorization header is an API-key request and nothing else: a cookie sent along is
+    // ignored, so "which of the two did we authenticate with" never depends on header order.
+    if (req.headers.authorization !== undefined) {
+      const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization)?.[1];
+      const found = bearer ? await authenticateKey(db, bearer) : null;
+      if (!found) throw unauthorized();
+      // Default-deny: a key reaches only the endpoints listed for keys in src/policy, and only with the right scope.
+      enforce(keyMayCall(found.key.scopes, req.method, req.originalUrl.split('?')[0]!));
+      req.user = found.user;
+      req.apiKey = found.key;
+      return next();
+    }
     const token: unknown = req.cookies?.[ACCESS_COOKIE];
     const claims = typeof token === 'string' ? verifyAccess(config.JWT_ACCESS_SECRET, token) : null;
     if (!claims) throw unauthorized();
@@ -45,11 +58,3 @@ export function requireAuth(db: Db, config: Config): RequestHandler {
     next();
   };
 }
-
-/** Role gate; run after requireAuth. */
-export const requireRole =
-  (...roles: Role[]): RequestHandler =>
-  (req, _res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) throw forbidden();
-    next();
-  };

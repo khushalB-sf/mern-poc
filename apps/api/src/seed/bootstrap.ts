@@ -32,7 +32,7 @@ export async function bootstrapAdmin(
     await recordAudit(tx, log, {
       type: 'USER_CREATED',
       actorId: admin.id,
-      payload: { userId: admin.id, email, role: 'ADMIN', bootstrap: true },
+      payload: { userId: admin.id, role: 'ADMIN', bootstrap: true },
     });
   });
   return 'created';

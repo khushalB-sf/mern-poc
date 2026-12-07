@@ -154,6 +154,49 @@ export const ENTITIES: Entity[] = [
     ],
   },
   {
+    name: 'api_key',
+    group: 'system',
+    x: 310,
+    y: 690,
+    fields: [
+      { name: 'id', kind: 'pk' },
+      { name: 'user_id', kind: 'fk' },
+      { name: 'name' },
+      { name: 'prefix' },
+      { name: 'key_hash (unique)' },
+      { name: 'scopes' },
+      { name: 'expires_at / revoked_at' },
+    ],
+  },
+  {
+    name: 'idempotency_key',
+    group: 'system',
+    x: 600,
+    y: 500,
+    fields: [
+      { name: 'user_id', kind: 'pkfk' },
+      { name: 'key', kind: 'pk' },
+      { name: 'request_hash' },
+      { name: 'response' },
+      { name: 'expires_at' },
+    ],
+  },
+  {
+    name: 'job_run',
+    group: 'system',
+    x: 600,
+    y: 690,
+    fields: [
+      { name: 'name', kind: 'pk' },
+      { name: 'last_started_at' },
+      { name: 'last_success_at' },
+      { name: 'last_failure_at' },
+      { name: 'last_error' },
+      { name: 'last_duration_ms' },
+      { name: 'last_changed' },
+    ],
+  },
+  {
     name: 'tag_category',
     group: 'content',
     x: 880,
@@ -242,6 +285,16 @@ export const EDGES: Edge[] = [
     parent: { table: 'question', side: 'b' },
     child: { table: 'audit_event', side: 't' },
     optional: true,
+  },
+  // API keys: only a hash of the secret is stored
+  {
+    parent: { table: 'app_user', field: 'active', side: 'r' },
+    child: { table: 'api_key', field: 'user_id', side: 'l' },
+  },
+  // idempotency keys: a retried write is answered, not repeated
+  {
+    parent: { table: 'app_user', field: 'email (unique)', side: 'r' },
+    child: { table: 'idempotency_key', field: 'user_id', side: 'l' },
   },
   // sessions and notices
   {
@@ -564,6 +617,26 @@ export const RELATIONSHIPS: { id: string; text: ReactNode }[] = [
         <Code>refresh_token</Code> → <Code>app_user</Code>: one row per refresh token (the
         long-lived token that gets a new access token). The tokens from one sign-in share a family
         id.
+      </>
+    ),
+  },
+  {
+    id: 'api-keys',
+    text: (
+      <>
+        <Code>api_key</Code> → <Code>app_user</Code>: a read-only key for a script. Only a SHA-256
+        hash of the secret is stored (the secret is shown once), and what the key may see is
+        whatever its owner may see at that moment.
+      </>
+    ),
+  },
+  {
+    id: 'idempotency-keys',
+    text: (
+      <>
+        <Code>idempotency_key</Code> → <Code>app_user</Code>: a write the person already made. The
+        browser sends one key per action; a retry with the same key is answered without doing the
+        work twice. Keys belong to their user and expire after a day.
       </>
     ),
   },

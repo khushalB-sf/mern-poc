@@ -27,7 +27,7 @@ describe('add question', () => {
     expect(screen.getByText('3 / 1,000')).toBeInTheDocument();
   });
 
-  it('creates the question with chosen tags and client, confirms, and opens it', async () => {
+  it('creates the question with chosen tags and department, confirms, and opens it', async () => {
     const calls = mockApi({
       ...baseHandlers,
       'POST /api/questions': { status: 201, body: { question: created } },
@@ -47,14 +47,29 @@ describe('add question', () => {
       text: 'What is a closure?',
       answerNotes: '',
       tags: ['technology:react', 'seniority:senior'],
-      clientId: 'c1',
+      departmentId: 'c1',
       confirmNotDuplicate: false,
     });
     expect(await screen.findByText('Question submitted for review')).toBeInTheDocument();
   });
 
-  it('omits the client picker when the user has no clients (nothing to restrict to)', async () => {
-    mockApi({ ...baseHandlers, 'GET /api/clients': { body: { items: [] } } });
+  it('a department deleted while the form was open: the message is on the department field', async () => {
+    mockApi({
+      ...baseHandlers,
+      'POST /api/questions': {
+        status: 404,
+        body: { error: { code: 'NOT_FOUND', message: 'Department not found' } },
+      },
+    });
+    renderApp('/questions/new');
+    await fillQuestion();
+    await userEvent.selectOptions(await screen.findByLabelText(/Who can see/), 'c1');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByText("That department isn't available to you.")).toBeInTheDocument();
+  });
+
+  it('omits the department picker when the user has no departments (nothing to restrict to)', async () => {
+    mockApi({ ...baseHandlers, 'GET /api/departments': { body: { items: [] } } });
     renderApp('/questions/new');
     await screen.findByLabelText('Question');
     expect(screen.queryByLabelText(/Who can see/)).toBeNull();
@@ -185,6 +200,22 @@ describe('edit question', () => {
     });
   });
 
+  it('a question deleted while the form was open: says so, instead of an error on a field this form does not have', async () => {
+    mockApi({
+      ...baseHandlers,
+      'GET /api/questions/q1': { body: { question: mine } },
+      'GET /api/questions/q1/history': { body: { items: [] } },
+      'PATCH /api/questions/q1': {
+        status: 404,
+        body: { error: { code: 'NOT_FOUND', message: 'Question not found' } },
+      },
+    });
+    renderApp('/questions/q1/edit');
+    await userEvent.type(await screen.findByLabelText('Question'), ' again');
+    await userEvent.click(screen.getByRole('button', { name: 'Save and resubmit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/this question no longer exists/i);
+  });
+
   it("explains that an author can't edit someone else's question", async () => {
     mockApi({
       ...baseHandlers,
@@ -213,11 +244,11 @@ describe('edit question', () => {
     expect(screen.queryByRole('button', { name: 'Save and resubmit' })).toBeNull();
   });
 
-  it("shows the fixed client instead of a picker (a question's client cannot change)", async () => {
+  it("shows the fixed department instead of a picker (a question's department cannot change)", async () => {
     mockApi({
       ...baseHandlers,
       'GET /api/questions/q1': {
-        body: { question: question({ client: { id: 'c1', name: 'Acme' } }) },
+        body: { question: question({ department: { id: 'c1', name: 'Acme' } }) },
       },
     });
     renderApp('/questions/q1/edit');

@@ -16,18 +16,18 @@ const get = (app: ReturnType<typeof makeApp>['app'], path: string, u: { id: stri
   request(app).get(path).set('Cookie', cookieFor(u.id));
 
 describe('taxonomy and admin endpoints share one allowance per user', () => {
-  it('/tags, /clients and /admin/* are limited together, per user', async () => {
+  it('/tags, /departments and /admin/* are limited together, per user', async () => {
     const { app } = makeApp(db, { RATE_LIMIT_OTHER_PER_MIN: '3' });
     const admin = world.users.admin;
     const statuses = [
       (await get(app, '/api/tags', admin)).status,
-      (await get(app, '/api/clients', admin)).status,
+      (await get(app, '/api/departments', admin)).status,
       (await get(app, '/api/admin/users', admin)).status,
       (await get(app, '/api/tags', admin)).status, // the fourth call, whichever endpoint
     ];
     expect(statuses).toEqual([200, 200, 200, 429]);
 
-    const limited = await get(app, '/api/admin/clients', admin);
+    const limited = await get(app, '/api/admin/departments', admin);
     expect(limited.status).toBe(429);
     expect(limited.body.error.code).toBe('RATE_LIMITED');
     expect(limited.headers).not.toHaveProperty('ratelimit');
@@ -66,6 +66,9 @@ describe('taxonomy and admin endpoints share one allowance per user', () => {
     });
     expect(c.RATE_LIMIT_OTHER_PER_MIN).toBe(120);
     expect(c.RATE_LIMIT_AUTH_PER_MIN).toBe(30);
+    expect(
+      loadConfig({ ...testEnv, RATE_LIMIT_PROBE_PER_MIN: undefined }).RATE_LIMIT_PROBE_PER_MIN,
+    ).toBe(600);
     expect(() => loadConfig({ ...testEnv, RATE_LIMIT_OTHER_PER_MIN: '0' })).toThrow();
     expect(() => loadConfig({ ...testEnv, RATE_LIMIT_AUTH_PER_MIN: 'many' })).toThrow();
   });

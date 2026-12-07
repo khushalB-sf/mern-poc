@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import { ZodError } from 'zod';
+import { isTransientDbError } from '../db/transient.js';
 
 /** Error that is safe to show to the client. Anything else becomes a generic 500. */
 export class AppError extends Error {
@@ -49,6 +50,17 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
     }
     if (type === 'entity.too.large') {
       return send(413, { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large' });
+    }
+
+    // The database is busy or unreachable: not a bug and not the caller's fault, and a retry shortly may work. 503 says exactly that
+    // (a 500 would say "a bug", which no client should retry). The cause is logged; the body stays uniform and says nothing about it.
+    if (isTransientDbError(err)) {
+      (req.log ?? logger).error({ err }, 'database unavailable');
+      res.setHeader('Retry-After', '2');
+      return send(503, {
+        code: 'UNAVAILABLE',
+        message: 'The service is temporarily unavailable, try again in a moment',
+      });
     }
 
     // Unknown error: log the detail server-side, tell the client nothing.

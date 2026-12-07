@@ -11,7 +11,7 @@ cp .env.example .env                 # defaults work as-is for local use
 docker compose up -d --build         # database + API + web
 ```
 
-Open **http://localhost:3000** and sign in. The first start migrates the database and seeds about 1,500 questions.
+Open **http://localhost:3000** and sign in. The first start migrates the database and seeds about 1,640 questions: about 1,500 demo questions plus 129 interview questions for the React to Full Stack 201 path (three per module, tagged with a **Learning module** you can filter by). An already-seeded database can add them without a reset: `npm run seed:learning -w @qb/api` (safe to run again).
 
 | Name            | Account                          | Role                                                     |
 | --------------- | -------------------------------- | -------------------------------------------------------- |
@@ -31,7 +31,7 @@ The addresses are on [Mailinator](https://www.mailinator.com), a public inbox se
 
 Departments: MERN, MEAN, Python, AI-ML, Data Engineering, DevOps. Each department's questions use only its own technologies (a MERN question never mentions Spark); about 15% of questions are global (behavioural and general engineering) and visible to everyone.
 
-Password for all of them: `Passw0rd!demo` (the `SEED_PASSWORD` in `.env`). These are demo accounts for local use only.
+Password for all of them: `Passw0rd!demo`, the `SEED_PASSWORD` that `.env.example` writes down. **Nothing supplies it for you** (T-43): with `SEED_ON_START=true` and no `SEED_PASSWORD` the stack refuses to start rather than create accounts with a published password. These are demo accounts for local use only.
 
 The login page has a **Demo accounts** panel that fills in both the email **and the password** with one click. That password is compiled into the web bundle, so the panel is for local demos only: set `VITE_SHOW_DEMO_ACCOUNTS=false` for anything shared. The panel always uses the default `Passw0rd!demo`; if you change `SEED_PASSWORD`, the one-click fill will no longer log in (type the password instead). The `VITE_DEMO_PASSWORD` override that the code reads is not passed through `compose.yaml` or the web Dockerfile.
 
@@ -124,7 +124,7 @@ Besides the example-based tests there are **property tests** (`fast-check`: CSV 
 
 **End-to-end tests** (`apps/web/e2e`) drive a real Chromium through sign-in, who-sees-what, the review workflow, keyboard use of the filters and an axe scan (including colour contrast) of the main pages. They use their **own database `qb_e2e` and ports 14001 / 15174**, reset on every run, and never touch the development database or servers. One-time setup: `npx playwright install chromium` (in `apps/web`). They need Postgres running (`docker compose up -d db`).
 
-**CI** (`.github/workflows/ci.yml`): lint, type-check, formatting, API and web tests against a Postgres service, builds, a dependency audit (fails on critical), and the E2E job; mutation testing runs weekly and on demand. The workflow has been checked locally command by command but has not yet run on GitHub.
+**CI** (`.github/workflows/ci.yml`): lint, type-check, formatting, API and web tests against a Postgres service, builds, a dependency audit (fails on critical), and the E2E job; mutation testing runs weekly and on demand. It ran on GitHub for the first time on 2026-12-01: every step passed except the dependency audit (one critical advisory, fixed in T-28); a fully green run is confirmed once that fix is merged.
 
 The security attack suites (`security.*.test.ts`) try to break authentication, access control, input handling and HTTP headers; see [docs/06-security-review.md](docs/06-security-review.md) for the findings and recommendations. The API tests run against a real database (no mocks). The most important ones are in `apps/api/test/visibility.test.ts` (client restriction cannot be detected through search, filters, paging or by ID) and `apps/api/test/questions.write.test.ts` (who may add and edit, including direct-by-ID attempts).
 
@@ -144,21 +144,23 @@ The full command reference, with expected output, is in [docs/docker.md](docs/do
 
 Everything is in `.env` (copy of `.env.example`). Notable settings:
 
-| Setting                                                   | Meaning                                                                                                                                                                                  |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                 | Token signing secrets. The defaults are dev-only placeholders; replace them (`openssl rand -base64 48`) for anything shared. The API refuses the placeholders when `COOKIE_SECURE=true`. |
-| `COOKIE_SECURE`                                           | `true` only when served over https. Safari drops secure cookies on plain `http://localhost`.                                                                                             |
-| `SEED_ON_START`                                           | Seed demo data on start when the database is empty.                                                                                                                                      |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The first admin of a real deployment, created by the `migrate` job when there is no active admin (set both; password 12+ characters). Use this instead of the demo seed.               |
-| `METRICS_TOKEN`                                           | Enables `GET /api/metrics` (Prometheus) for `Authorization: Bearer <token>`. Unset: the endpoint does not exist.                                                                         |
-| `REDIS_URL`                                               | Shared store for the rate limits when running more than one API process. Unset: counters live in memory. Redis down: limits stop applying rather than failing requests.                 |
-| `DB_STATEMENT_TIMEOUT_MS`                                 | Aborts any database statement that runs longer (default 15,000).                                                                                                                         |
-| `ALLOWED_ORIGINS`                                         | Origins allowed to make state-changing requests (CSRF check). Same-origin requests are always allowed.                                                                                   |
-| `DOCS_ENABLED`                                            | Serves Swagger UI at `/api/docs`. Off by default in production; `.env.example` sets it to `true` for the local demo.                                                                     |
-| `TRUST_PROXY`                                             | Number of reverse proxies whose `X-Forwarded-For` is trusted (default `0`; Compose sets `1` for nginx). Only above 0 if clients cannot reach the API port directly.                      |
-| `RATE_LIMIT_OTHER_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN` | Per-user allowance (120/min) shared by `/tags`, `/clients` and `/admin/*`, and per-address allowance (30/min) for `/auth/refresh` and `/auth/logout`. The questions API has its own (`RATE_LIMIT_API_PER_MIN`, 120/min). |
-| `RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LOGIN_IP_PER_MIN` | Failed-login limits per IP and email (5) and per IP across all emails (30).                                                                                                              |
-| `VITE_SHOW_DEMO_ACCOUNTS`                                 | Shows the Demo accounts panel on the login page; clicking one fills in the email **and the demo password** (which is therefore in the web bundle). Set `false` for real deployments (Compose defaults it to `false`).     |
+| Setting                                                   | Meaning                                                                                                                                                                                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                 | Token signing secrets. The defaults are dev-only placeholders; replace them (`openssl rand -base64 48`) for anything shared. The API refuses the placeholders when `COOKIE_SECURE=true`.                                     |
+| `COOKIE_SECURE`                                           | `true` only when served over https. Safari drops secure cookies on plain `http://localhost`.                                                                                                                                 |
+| `SEED_ON_START`                                           | Seed demo data on start when the database is empty.                                                                                                                                                                          |
+| `SEED_PASSWORD`                                           | The password every seeded demo account shares. **No default**: required when `SEED_ON_START=true` (the stack refuses to start without it), and only the `migrate` job receives it. `.env.example` has the demo value. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`                           | The first admin of a real deployment, created by the `migrate` job when there is no active admin (set both; password 12+ characters). Use this instead of the demo seed.                                                     |
+| `METRICS_TOKEN`                                           | Enables `GET /api/metrics` (Prometheus) for `Authorization: Bearer <token>`. Unset: the endpoint does not exist.                                                                                                             |
+| `REDIS_URL`                                               | Shared store for the rate limits when running more than one API process. Unset: counters live in memory. Redis down: limits stop applying rather than failing requests. With a Redis, notifications also go through a queue consumed by the `worker` (`docker compose --profile queue up -d` with `REDIS_URL=redis://redis:6379`; see docs/docker.md). |
+| `DB_STATEMENT_TIMEOUT_MS`                                 | Aborts any database statement that runs longer (default 15,000).                                                                                                                                                             |
+| `DB_CONNECT_TIMEOUT_MS`                                   | How long a request waits for a database connection before it fails with a 503 (default 2,000).                                                                                                                               |
+| `ALLOWED_ORIGINS`                                         | Origins allowed to make state-changing requests (CSRF check). Same-origin requests are always allowed.                                                                                                                       |
+| `DOCS_ENABLED`                                            | Serves Swagger UI at `/api/docs`. Off by default in production; `.env.example` sets it to `true` for the local demo.                                                                                                         |
+| `TRUST_PROXY`                                             | Number of reverse proxies whose `X-Forwarded-For` is trusted (default `0`; Compose sets `1` for nginx). Only above 0 if clients cannot reach the API port directly.                                                          |
+| `RATE_LIMIT_OTHER_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN`     | Per-user allowance (120/min) shared by `/tags`, `/departments` and `/admin/*`, and per-address allowance (30/min) for `/auth/refresh` and `/auth/logout`. The questions API has its own (`RATE_LIMIT_API_PER_MIN`, 120/min). |
+| `RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LOGIN_IP_PER_MIN` | Failed-login limits per IP and email (5) and per IP across all emails (30).                                                                                                                                                  |
+| `VITE_SHOW_DEMO_ACCOUNTS`                                 | Shows the Demo accounts panel on the login page; clicking one fills in the email **and the demo password** (which is therefore in the web bundle). Set `false` for real deployments (Compose defaults it to `false`).        |
 
 ## Troubleshooting
 
@@ -175,7 +177,7 @@ Everything is in `.env` (copy of `.env.example`). Notable settings:
 ## Project layout
 
 ```
-apps/api/       Express API: modules/{auth,questions,tags,clients,notifications,admin,audit}, prisma/, seed, tests
+apps/api/       Express API: modules/{auth,questions,tags,departments,notifications,admin,audit}, prisma/, seed, tests
 apps/web/       React UI: features/{auth,questions,admin,notifications,how-it-works}, shared/{api,ui}, nginx config, tests, e2e/
 docs/           requirements, technology decisions (ADRs), architecture, task plan, progress, perf notes, security review
 deploy/         Caddyfile for the optional TLS profile
@@ -184,24 +186,28 @@ scripts/        backup.sh and restore.sh (database dumps)
 compose.yaml    db + migrate job + api + web (+ caddy with --profile tls)
 ```
 
-Glossary: the product says **department**; the database tables and server code say `department`, while the public API paths and fields still say `client` (`/clients`, `clientId`). See the glossary in [docs/03-architecture.md](docs/03-architecture.md).
+Glossary: the product, the database, the server code and the public API all say **department** (the API used to say `client`; T-32 finished that rename). Only the append-only audit log keeps the old spelling. See the glossary in [docs/03-architecture.md](docs/03-architecture.md).
 
 Key design rule: `apps/api/src/modules/questions/question.repo.ts` is the **only** file that reads the question tables, and every function in it takes the acting user and applies the client-visibility rule inside the SQL. A test fails if any other file touches them.
 
 ## Documentation
 
-| Document                                                             | What it covers                                     |
-| -------------------------------------------------------------------- | -------------------------------------------------- |
-| [docs/01-requirements-analysis.md](docs/01-requirements-analysis.md) | Requirements register, assumptions, open questions |
-| [docs/02-technology-selection.md](docs/02-technology-selection.md)   | Decision log, SQL vs NoSQL, ADRs                   |
-| [docs/03-architecture.md](docs/03-architecture.md)                   | Architecture, API contract, data model, security   |
-| [docs/04-task-plan.md](docs/04-task-plan.md)                         | Task breakdown and traceability                    |
-| [docs/05-progress.md](docs/05-progress.md)                           | What is done, with evidence, and known issues      |
-| [docs/07-poc-walkthrough.md](docs/07-poc-walkthrough.md)             | Every feature explained end to end, mapped to the React to Full Stack 101 path |
-| [docs/perf.md](docs/perf.md)                                         | Query plans and timings                            |
-| [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                |
-| http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                    |
+| Document                                                             | What it covers                                                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [docs/01-requirements-analysis.md](docs/01-requirements-analysis.md) | Requirements register, assumptions, open questions                                                |
+| [docs/02-technology-selection.md](docs/02-technology-selection.md)   | Decision log, SQL vs NoSQL, ADRs                                                                  |
+| [docs/03-architecture.md](docs/03-architecture.md)                   | Architecture, API contract, data model, security                                                  |
+| [docs/04-task-plan.md](docs/04-task-plan.md)                         | Task breakdown and traceability                                                                   |
+| [docs/05-progress.md](docs/05-progress.md)                           | What is done, with evidence, and known issues                                                     |
+| [docs/verification.md](docs/verification.md)                         | Every requirement checked, with what was run and when                                             |
+| [docs/201/](docs/201/)                                               | One teaching record per 201 task: what, why, how, rejected alternatives, check-yourself questions |
+| [docs/07-poc-walkthrough.md](docs/07-poc-walkthrough.md)             | Every feature explained end to end, mapped to the React to Full Stack 101 path                    |
+| [docs/perf.md](docs/perf.md)                                         | Query plans and timings                                                                           |
+| [docs/permissions.md](docs/permissions.md)                           | Who may do what (generated from the policy code; a test keeps it current)                         |
+| [docs/spikes/rls.md](docs/spikes/rls.md)                             | Row-level-security spike: does it enforce, what does it cost, what would change                   |
+| [docs/docker.md](docs/docker.md)                                     | Docker commands and troubleshooting                                                               |
+| http://localhost:4000/api/docs                                       | Live API reference (Swagger UI)                                                                   |
 
 ## Known limitations
 
-See [docs/05-progress.md](docs/05-progress.md) for the full list. The main ones: duplicate detection is trigram-based (it misses paraphrases and can flag genuinely different questions, which the "add it anyway" override handles); two people editing one question get a conflict message instead of silently overwriting each other, but the second person must reapply their change; performance was measured at 5,000 questions on one machine (not under load); the question search pages with an offset capped at 10,000 rather than a cursor; sign-in is email and password only (no multi-factor, and no self-service password change or reset: an admin sets passwords); there is no error tracking or tracing service (Sentry/OpenTelemetry); the CI workflow, Let's Encrypt certificates and a live database restore over the running database have not been exercised end to end; and there is no cloud deployment.
+See [docs/05-progress.md](docs/05-progress.md) for the full list. The main ones: duplicate detection is trigram-based (it misses paraphrases and can flag genuinely different questions, which the "add it anyway" override handles); two people editing one question get a conflict message instead of silently overwriting each other, but the second person must reapply their change; performance was measured at up to 10,000 questions on one machine (not under load); the question list pages by cursor, so you step with Previous and Next and cannot jump to page N, and the old `offset` parameter is deprecated; sign-in is email and password only (no multi-factor, and no self-service password change or reset: an admin sets passwords); there is no error tracking or tracing service (Sentry/OpenTelemetry); the CI workflow, Let's Encrypt certificates and a live database restore over the running database have not been exercised end to end; and there is no cloud deployment.

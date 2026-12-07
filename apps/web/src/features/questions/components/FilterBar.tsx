@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Client, TagCategory } from '../../../shared/api/types';
+import type { DepartmentRef, TagCategory } from '../../../shared/api/types';
 import { STATUS_LABEL } from '../../../shared/lib/format';
 import { Dropdown } from '../../../shared/ui/Dropdown';
 import { STATUSES, toggleTag, type Filters } from '../filters';
@@ -19,7 +19,7 @@ function Option({ children }: { children: ReactNode }) {
 
 interface Props {
   categories: TagCategory[] | undefined;
-  clients: Client[] | undefined;
+  departments: DepartmentRef[] | undefined;
   tagsError: boolean;
   onRetryTags: () => void;
   /** Read-only users only ever see approved questions, so they get no status control. */
@@ -31,15 +31,17 @@ interface Props {
 }
 
 /** Technology values of the chosen department, or null when none is chosen (or the list has none). */
-function technologiesOf(clients: Client[] | undefined, clientId: string) {
-  const list = clientId ? clients?.find((c) => c.id === clientId)?.technologies : undefined;
+function technologiesOf(departments: DepartmentRef[] | undefined, departmentId: string) {
+  const list = departmentId
+    ? departments?.find((c) => c.id === departmentId)?.technologies
+    : undefined;
   return list ? new Set(list) : null;
 }
 
 /** One dropdown per tag category, plus review status and department, in a row above the results. */
 export function FilterBar({
   categories,
-  clients,
+  departments,
   tagsError,
   onRetryTags,
   showStatus,
@@ -47,7 +49,7 @@ export function FilterBar({
   filters,
   onChange,
 }: Props) {
-  const departmentTechs = technologiesOf(clients, filters.clientId);
+  const departmentTechs = technologiesOf(departments, filters.departmentId);
   return (
     <div role="group" aria-label="Filters" className="relative flex flex-wrap items-center gap-2">
       {tagsError ? (
@@ -114,7 +116,7 @@ export function FilterBar({
           <input
             type="checkbox"
             checked={filters.mine}
-            onChange={() => onChange({ ...filters, mine: !filters.mine, page: 1 })}
+            onChange={() => onChange({ ...filters, mine: !filters.mine, cursor: '' })}
             className={INPUT}
           />
           My questions
@@ -135,7 +137,7 @@ export function FilterBar({
                   type="radio"
                   name="status-filter"
                   checked={filters.status === o.value}
-                  onChange={() => onChange({ ...filters, status: o.value, page: 1 })}
+                  onChange={() => onChange({ ...filters, status: o.value, cursor: '' })}
                   className={INPUT}
                 />
                 {o.label}
@@ -145,29 +147,29 @@ export function FilterBar({
         </Dropdown>
       )}
 
-      {clients && clients.length > 0 && (
+      {departments && departments.length > 0 && (
         <Dropdown
           label="Department"
           closeOnChange
-          value={clients.find((c) => c.id === filters.clientId)?.name ?? ''}
+          value={departments.find((c) => c.id === filters.departmentId)?.name ?? ''}
         >
           <fieldset>
             <legend className="sr-only">Department</legend>
             {[
               { id: '', name: 'All questions' },
-              ...clients.map((c) => ({ id: c.id, name: `${c.name} only` })),
+              ...departments.map((c) => ({ id: c.id, name: `${c.name} only` })),
             ].map((c) => (
               <Option key={c.id || 'all'}>
                 <input
                   type="radio"
-                  name="client-filter"
-                  checked={filters.clientId === c.id}
+                  name="department-filter"
+                  checked={filters.departmentId === c.id}
                   onChange={() => {
                     // Technologies the department doesn't have would be a hidden filter: drop them.
-                    const allowed = technologiesOf(clients, c.id);
+                    const allowed = technologiesOf(departments, c.id);
                     onChange({
                       ...filters,
-                      clientId: c.id,
+                      departmentId: c.id,
                       tags: allowed
                         ? filters.tags.filter(
                             (t) =>
@@ -175,7 +177,7 @@ export function FilterBar({
                               allowed.has(t.slice('technology:'.length)),
                           )
                         : filters.tags,
-                      page: 1,
+                      cursor: '',
                     });
                   }}
                   className={INPUT}

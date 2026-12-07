@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { useDebouncedValue } from '../../shared/hooks/useDebouncedValue';
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle';
 import { STATUS_LABEL, plural } from '../../shared/lib/format';
@@ -16,14 +16,29 @@ import { QuestionRow } from './components/QuestionRow';
 import { labelLookup } from './components/chips';
 import {
   EMPTY_FILTERS,
-  PAGE_SIZE,
   hasAnyFilter,
   parseFilters,
   toSearchParams,
   toggleTag,
   type Filters,
 } from './filters';
-import { useClients, useQuestionSearch, useTags } from './hooks';
+import { useMyDepartments, useQuestionSearch, useTags } from './hooks';
+
+/**
+ * What the browser remembers about how we got to this page (React Router `location.state`, which survives a reload):
+ * the cursors of the pages before it, so Previous can step back, and whether page numbers are trustworthy.
+ * A link opened cold has neither, and that is fine: it just offers "First page" instead of Previous.
+ */
+interface PageNav {
+  prev: string[];
+  numbered: boolean;
+}
+function readNav(state: unknown): PageNav | undefined {
+  const s = state as Partial<PageNav> | null;
+  return s && Array.isArray(s.prev) && s.prev.every((c) => typeof c === 'string')
+    ? { prev: s.prev, numbered: s.numbered === true }
+    : undefined;
+}
 
 export function QuestionListPage() {
   useDocumentTitle('Questions');
@@ -34,6 +49,7 @@ export function QuestionListPage() {
   // The URL is the source of truth for filters; `replace` keeps Back from stepping through every keystroke.
   const setFilters = (next: Filters, replace = false) =>
     setSearchParams(toSearchParams(next), { replace });
+  const location = useLocation();
 
   // Typing is local and debounced into the URL.
   const [text, setText] = useState(filters.q);
@@ -42,7 +58,7 @@ export function QuestionListPage() {
   useEffect(() => {
     if (debounced !== lastPushed.current) {
       lastPushed.current = debounced;
-      setFilters({ ...filters, q: debounced, page: 1 }, true);
+      setFilters({ ...filters, q: debounced, cursor: '' }, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to the debounced text
   }, [debounced]);
@@ -57,15 +73,34 @@ export function QuestionListPage() {
   const search = useQuestionSearch(filters);
   const tags = useTags(); // full taxonomy, so chips from a pasted URL still get labels
   const filterTags = useTags(true); // what the filter bar offers
-  const clients = useClients();
+  const departments = useMyDepartments();
   const tagLabel = useMemo(() => labelLookup(tags.data), [tags.data]);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const goToPage = (page: number) => {
-    setFilters({ ...filters, page });
+  // Where we are in the list. The first page (no cursor) always knows its number; a page reached by Next inherits it.
+  const atFirst = filters.cursor === '';
+  const nav: PageNav = atFirst
+    ? { prev: [], numbered: true }
+    : (readNav(location.state) ?? { prev: [], numbered: false });
+  const go = (next: Filters, state: PageNav) => {
+    setSearchParams(toSearchParams(next), { state });
     headingRef.current?.focus();
     window.scrollTo({ top: 0 });
   };
+  const nextCursor = search.data?.page.nextCursor ?? null;
+  const goNext = () => {
+    if (nextCursor)
+      go(
+        { ...filters, cursor: nextCursor },
+        { prev: [...nav.prev, filters.cursor], numbered: nav.numbered },
+      );
+  };
+  const goPrevious = () => {
+    const target = nav.prev.at(-1);
+    if (target !== undefined)
+      go({ ...filters, cursor: target }, { prev: nav.prev.slice(0, -1), numbered: nav.numbered });
+  };
+  const goFirst = () => go({ ...filters, cursor: '' }, { prev: [], numbered: true });
 
   const total = search.data?.page.total ?? 0;
   const items = search.data?.items ?? [];
@@ -74,7 +109,7 @@ export function QuestionListPage() {
   const filterBar = (
     <FilterBar
       categories={filterTags.data}
-      clients={clients.data}
+      departments={departments.data}
       tagsError={filterTags.isError}
       onRetryTags={() => void filterTags.refetch()}
       showStatus={me?.role !== 'USER'}
@@ -94,12 +129,12 @@ export function QuestionListPage() {
         remove: () => setFilters(toggleTag(filters, t)),
       };
     }),
-    ...(filters.clientId
+    ...(filters.departmentId
       ? [
           {
-            key: 'client',
-            label: `${clients.data?.find((c) => c.id === filters.clientId)?.name ?? 'Department'} only`,
-            remove: () => setFilters({ ...filters, clientId: '', page: 1 }),
+            key: 'department',
+            label: `${departments.data?.find((c) => c.id === filters.departmentId)?.name ?? 'Department'} only`,
+            remove: () => setFilters({ ...filters, departmentId: '', cursor: '' }),
           },
         ]
       : []),
@@ -108,7 +143,7 @@ export function QuestionListPage() {
           {
             key: 'mine',
             label: 'My questions',
-            remove: () => setFilters({ ...filters, mine: false, page: 1 }),
+            remove: () => setFilters({ ...filters, mine: false, cursor: '' }),
           },
         ]
       : []),
@@ -117,7 +152,7 @@ export function QuestionListPage() {
           {
             key: 'status',
             label: STATUS_LABEL[filters.status],
-            remove: () => setFilters({ ...filters, status: '', page: 1 }),
+            remove: () => setFilters({ ...filters, status: '', cursor: '' }),
           },
         ]
       : []),
@@ -223,7 +258,15 @@ export function QuestionListPage() {
           </div>
 
           <div className="mt-4">
-            <Pagination page={filters.page} pageSize={PAGE_SIZE} total={total} onPage={goToPage} />
+            <Pagination
+              page={nav.numbered ? nav.prev.length + 1 : undefined}
+              atFirst={atFirst}
+              canGoBack={nav.prev.length > 0}
+              hasNext={nextCursor !== null}
+              onPrevious={goPrevious}
+              onFirst={goFirst}
+              onNext={goNext}
+            />
           </div>
         </section>
       </div>

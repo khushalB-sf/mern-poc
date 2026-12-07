@@ -7,14 +7,14 @@ import { baseHandlers, mockApi, renderApp } from './helpers';
 const adminUser = { id: 'a1', email: 'ada@x.dev', name: 'Ada Admin', role: 'ADMIN' } as const;
 const acme = { id: 'c1', name: 'Acme' };
 const live = [
-  { ...adminUser, active: true, clients: [] },
+  { ...adminUser, active: true, departments: [] },
   {
     id: 'u1',
     email: 'a@x.dev',
     name: 'Alice Author',
     role: 'AUTHOR',
     active: true,
-    clients: [acme],
+    departments: [acme],
   },
 ];
 const gone = {
@@ -23,14 +23,14 @@ const gone = {
   name: 'Una User',
   role: 'AUTHOR',
   active: false,
-  clients: [acme],
+  departments: [acme],
 };
 const base = {
   ...baseHandlers,
   'GET /api/auth/me': { body: { user: adminUser } },
   'GET /api/admin/users': { body: { items: live } },
   'GET /api/admin/users?deleted=true': { body: { items: [gone] } },
-  'GET /api/admin/clients': { body: { items: [{ ...acme, userCount: 1 }] } },
+  'GET /api/admin/departments': { body: { items: [{ ...acme, userCount: 1 }] } },
   'GET /api/questions': { body: { items: [], page: { limit: 20, offset: 0, total: 0 } } },
 };
 
@@ -77,7 +77,7 @@ describe('deleted users', () => {
               name: 'Bo Admin',
               role: 'ADMIN',
               active: true,
-              clients: [],
+              departments: [],
             },
           ],
         },

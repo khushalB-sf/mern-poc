@@ -59,11 +59,10 @@ export const PATH_STAGES: PathStage[] = [
         where: (
           <>
             11 tables in <Code>prisma/schema.prisma</Code>: users, departments (
-            <Code>department</Code>, called <Code>client</Code> in the API), grants, questions,
-            tags, the two many-to-many links, audit events, refresh tokens and notifications.
-            Composite primary keys (a key made of two columns) make the grant check a key lookup. A
-            GIN full-text index and a trigram index (lookup structures that make text search fast)
-            are created in SQL migrations.
+            <Code>department</Code>), grants, questions, tags, the two many-to-many links, audit
+            events, refresh tokens and notifications. Composite primary keys (a key made of two
+            columns) make the grant check a key lookup. A GIN full-text index and a trigram index
+            (lookup structures that make text search fast) are created in SQL migrations.
           </>
         ),
       },
@@ -98,10 +97,11 @@ export const PATH_STAGES: PathStage[] = [
           <>
             Questions: the text, tags, department, status and “mine” filters are all in the SQL{' '}
             <Code>WHERE</Code>. Results are in relevance order when searching and newest first
-            otherwise, with the id as tiebreaker (it settles ties). The limit is 1 to 50, and the
-            offset is capped at 10,000. Admin lists (users, deleted questions, audit) use cursor
-            paging (“give me the rows after this one”), so deep pages stay fast. Nothing is loaded
-            into memory and filtered afterwards.
+            otherwise, with the id as tiebreaker (it settles ties). The limit is 1 to 50. Every list
+            uses cursor paging (“give me the rows after this one”): the question list sends a{' '}
+            <Code>cursor</Code> and gets a <Code>nextCursor</Code> back, so a deep page costs the
+            same as the first. The older <Code>offset</Code> is deprecated. Nothing is loaded into
+            memory and filtered afterwards.
           </>
         ),
       },
@@ -222,7 +222,11 @@ export const PATH_STAGES: PathStage[] = [
             <Code>pino</Code> writes JSON logs with a server-made request id (also sent back as{' '}
             <Code>X-Request-Id</Code>). Cookies and tokens are redacted (blanked out). To
             investigate: take the id from the response, search the logs for it, then read the
-            matching audit row if it was a business action.
+            matching audit row if it was a business action. The browser also makes a trace id (a W3C{' '}
+            <Code>traceparent</Code> header) for every call; the API puts it on every log line as{' '}
+            <Code>traceId</Code>, and a server error on screen ends with <Code>(reference …)</Code>,
+            that same id. Tracing to Application Insights is built but off by default (
+            <Code>TELEMETRY=azure</Code>).
           </>
         ),
       },
@@ -275,7 +279,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
     who: 'Everyone',
     api: 'GET /questions',
     rules:
-      'Visibility is applied in the same SQL as search, count and paging. The query schema is strict (unknown fields are refused). The offset is capped.',
+      'Visibility is applied in the same SQL as search, count and paging. The query schema is strict (unknown fields are refused). The cursor carries the sort key itself and is never looked up, so it cannot reveal a hidden question.',
     tables: 'question, question_tag, tag (read)',
     proof: 'visibility.test, security.input.test, E2E who-sees-what',
   },
@@ -345,7 +349,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     feature: 'Departments',
     who: 'Admin',
-    api: '/admin/clients…',
+    api: '/admin/departments…',
     rules:
       'Unique name. The impact is shown before a delete. A delete archives the technologies only this department used. A restore brings back exactly those.',
     tables: 'department, tag, department_tag, audit_event',
@@ -354,7 +358,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     feature: 'Technologies per department, and “Other”',
     who: 'Admin',
-    api: '/admin/clients/:id/technologies…, /admin/technologies…',
+    api: '/admin/departments/:id/technologies…, /admin/technologies…',
     rules:
       'Names are matched by a normalised key (a cleaned-up form of the name). A URL-safe slug is stored. Removing a technology unlinks it if it is shared, and archives it if only one department uses it.',
     tables: 'tag, department_tag, audit_event',
@@ -390,7 +394,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     feature: 'Reference data for filters and forms',
     who: 'Everyone',
-    api: 'GET /tags, GET /clients',
+    api: 'GET /tags, GET /departments',
     rules: 'Only the departments you hold. Technologies are limited to those departments.',
     tables: 'tag, department, department_grant, department_tag (read)',
     proof: 'visibility.test, security.access.test',
@@ -437,7 +441,7 @@ export const QUESTIONS: QA[] = [
   },
   {
     q: 'What does a client see when the server has a bug?',
-    a: 'A plain 500 “Internal server error” with no details. The details go to the log under the request id, which is also in the X-Request-Id header.',
+    a: 'A plain 500 “Internal server error” with no details. The details go to the log under the request id, which is also in the X-Request-Id header. The error shown on screen ends with a reference, the trace id the browser made for that call, which is on every log line of the request as traceId.',
   },
   {
     q: 'Why Prisma for writes but raw SQL for question reads?',
@@ -445,7 +449,7 @@ export const QUESTIONS: QA[] = [
   },
   {
     q: 'How is a list kept fast?',
-    a: 'Filtering, sorting and paging are done in SQL. Search uses an offset (skip the first N rows) that is capped. The admin lists use cursor paging (continue after the last row seen).',
+    a: 'Filtering, sorting and paging are done in SQL. Every list uses cursor paging (continue after the last row seen), so the cost of a page does not grow with how deep it is. The older offset (skip the first N rows) is deprecated: at 10,000 questions, page 500 by offset read and sorted all 10,000 rows (16 ms) while the same position by cursor read 20 (0.2 ms).',
   },
   {
     q: 'Why soft delete, and is restore safe?',

@@ -35,7 +35,7 @@ export const question = (over: Record<string, unknown> = {}) => ({
   id: 'q1',
   text: 'How would you design a rate limiter?',
   answerNotes: 'Token bucket.',
-  client: null,
+  department: null,
   tags: [{ category: 'technology', value: 'nodejs' }],
   author: { id: 'u1', name: 'Alice Author' },
   status: 'APPROVED',
@@ -44,9 +44,9 @@ export const question = (over: Record<string, unknown> = {}) => ({
   updatedAt: '2026-01-02T10:00:00.000Z',
   ...over,
 });
-export const page = (items: unknown[], total = items.length) => ({
+export const page = (items: unknown[], total = items.length, nextCursor: string | null = null) => ({
   items,
-  page: { limit: 20, offset: 0, total },
+  page: { limit: 20, offset: 0, total, nextCursor },
 });
 
 /** Routes fetch("/api/...") by "METHOD /path" (query string ignored unless the key includes it). */
@@ -93,5 +93,5 @@ export const signedIn = { 'GET /api/auth/me': { body: { user: USER } } };
 export const baseHandlers: Handlers = {
   ...signedIn,
   'GET /api/tags': { body: { categories: CATEGORIES } },
-  'GET /api/clients': { body: { items: [{ id: 'c1', name: 'Acme' }] } },
+  'GET /api/departments': { body: { items: [{ id: 'c1', name: 'Acme' }] } },
 };

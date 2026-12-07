@@ -27,7 +27,7 @@ beforeEach(async () => {
   acmePending = await addQuestion(db, world, {
     text: 'Acme zebrafish rollout?',
     authorId: world.users.authorAcme.id,
-    clientId: world.acme.id,
+    departmentId: world.acme.id,
     status: 'PENDING',
   });
 });

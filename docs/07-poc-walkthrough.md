@@ -40,9 +40,9 @@ File references use function names (line numbers drift). Paths are relative to `
 | **Node.js runtime**: startup, shutdown, env config | `server.ts` (starts the app, handles SIGTERM/SIGINT, drains connections, hard stop after 10 s); `config/env.ts` (Zod-validated environment; refuses to start on bad or placeholder secrets) | Yes |
 | **HTTP and REST APIs**: methods, status codes, headers, body/query/route params | `modules/*/routes.ts`; statuses 200/201/204/400/401/403/404/409/413/429/500; `Cache-Control: no-store`, helmet headers, cookies | Yes |
 | **PostgreSQL**: tables, keys, relations, constraints, indexes | `prisma/schema.prisma` (11 models), hand-written SQL migrations; GIN full-text and trigram indexes | Yes |
-| **Prisma ORM**: schema, relations, migrations, CRUD, filtering, sorting, pagination, transactions | `prisma/schema.prisma`, `prisma/migrations/*`, `db/prisma.ts` (driver adapter, statement timeout); writes via Prisma inside `db.$transaction`; reads of the question table via tagged-template raw SQL | Yes |
+| **Prisma ORM**: schema, relations, migrations, CRUD, filtering, sorting, pagination, transactions | `prisma/schema.prisma`, `prisma/migrations/*`, `db/prisma.ts` (driver adapter, statement timeout, connection timeout), `db/transient.ts` (which database errors mean "busy, try again": a 503); writes via Prisma inside `db.$transaction`; reads of the question table via tagged-template raw SQL | Yes |
 | **CRUD** | Questions, users, departments, tags, technologies: every one has create/read/update/soft-delete/restore | Yes |
-| **Pagination, sorting, filtering** | Questions: `limit`/`offset`, relevance or newest sort, filters (text, tags, department, status, mine). Admin lists: cursor (keyset) paging | Yes |
+| **Pagination, sorting, filtering** | Questions and admin lists: cursor (keyset) paging (`limit`, `cursor`, `nextCursor`), relevance or newest sort, filters (text, tags, department, status, mine). The old `offset` is deprecated | Yes |
 | **Validation** | Zod `strictObject` schemas next to each route; `http/validate.ts` runs them before any logic | Yes |
 | **Error handling** | `http/errors.ts`: one `AppError`, one `errorHandler`, stable JSON shape, safe 500s | Yes |
 | **Authentication** | JWT in httpOnly cookies, rotating refresh tokens, Argon2id passwords: `modules/auth/*` | Yes (own login, **not Azure Entra ID**) |
@@ -51,10 +51,10 @@ File references use function names (line numbers drift). Paths are relative to `
 | **Next.js path** (Route Handlers, Server Actions, tRPC) | Not used: the web app is React + Vite and talks to a separate Express API | No (Path A only) |
 | **Vertical slice** | Part C below: each feature goes browser → API → database and back | Yes |
 | **Automated testing** | Vitest + supertest on a real Postgres; web tests with Testing Library; property, contract, mutation and E2E tests | Yes |
-| **Structured logging** | `pino` + `pino-http`: JSON logs, a server-made request id on every request and in the `X-Request-Id` header, cookies and tokens redacted | Yes (request id; no separate correlation id across services) |
+| **Structured logging** | `pino` + `pino-http`: JSON logs, a server-made request id on every request and in the `X-Request-Id` header, a correlation id from the browser (the trace id of a W3C `traceparent`) on every line as `traceId` and in `X-Trace-Id`, cookies, tokens and the raw `traceparent` redacted; successful health and metrics probes not logged (T-39, `docs/observability.md`) | Yes |
 | **Docker** | `apps/api/Dockerfile`, `apps/web/Dockerfile`, `compose.yaml` | Yes |
-| **Azure production** (App Service, Key Vault, managed identity, App Insights) | Not built | **No** |
-| **OpenTelemetry** (reference list) | Not built; Prometheus-style metrics exist at `GET /api/metrics` | **No** |
+| **Azure production** (App Service, Key Vault, managed identity, App Insights) | App Insights **tracing** is built behind `TELEMETRY=azure` (T-39) and proved against a fake endpoint, **not** against a real Azure workspace; App Service, Key Vault and managed identity are not built | **Partly** |
+| **OpenTelemetry** (reference list) | Built, off by default (`TELEMETRY=azure`): http, `pg` and two custom spans, scrubbed and sampled by us (T-39); Prometheus-style metrics still at `GET /api/metrics` | **Yes** (Azure acceptance unverified) |
 
 ---
 
@@ -90,8 +90,8 @@ Where each step is: steps 1-7 in `http/app.ts` (`createApp`, in that order); 8-1
 - *Environment*: nothing secret is in code; `.env` is git-ignored and Docker passes variables explicitly.
 
 **HTTP and REST points**
-- Resources are nouns: `/questions`, `/questions/:id`, `/questions/:id/history`, `/admin/users`. Actions that are not plain CRUD are sub-resources: `POST /questions/:id/review`, `POST /admin/clients/:id/restore`.
-- Methods carry meaning: `GET` reads and changes nothing; `POST` creates or performs an action; `PATCH` partial update; `PUT /admin/users/:id/clients` replaces a set; `DELETE` soft-deletes.
+- Resources are nouns: `/questions`, `/questions/:id`, `/questions/:id/history`, `/admin/users`. Actions that are not plain CRUD are sub-resources: `POST /questions/:id/review`, `POST /admin/departments/:id/restore`.
+- Methods carry meaning: `GET` reads and changes nothing; `POST` creates or performs an action; `PATCH` partial update; `PUT /admin/users/:id/departments` replaces a set; `DELETE` soft-deletes.
 - Status codes are chosen on purpose: `201` create, `204` nothing to return, `400` invalid input, `401` not signed in, `403` signed in but not allowed, `404` missing **or not yours to know about**, `409` conflict (duplicate, edit conflict, already reviewed, last admin), `429` rate limited.
 - Headers: `X-Request-Id` (correlate a user report with a log line), `Cache-Control: no-store`, CSP and friends from helmet.
 
@@ -104,7 +104,7 @@ Where each step is: steps 1-7 in `http/app.ts` (`createApp`, in that order); 8-1
 | Model (table) | Purpose | Notable design |
 |---|---|---|
 | `AppUser` (`app_user`) | Accounts | unique email; `active` flag; `deleted_at` (soft delete) |
-| `Department` (`department`) | A **department** (the API still says "client") | unique name; `deleted_at` |
+| `Department` (`department`) | A **department** (the API used to say "client"; renamed in T-32) | unique name; `deleted_at` |
 | `DepartmentGrant` (`department_grant`) | "this user may see this department" | composite primary key (user, department): the visibility check is a key lookup |
 | `Question` | Text, answer notes, author, optional department, status, reviewer, review note | `department_id` set at creation and never changed; `deleted_at`; **no unique constraint on text** by design |
 | `TagCategory`, `Tag` | Categories (technology, seniority, type) and their values | `archived_at` hides a tag without removing it from old questions |
@@ -133,7 +133,7 @@ Relationships to be able to draw: user ─< grants >─ department ─< question
 Missing records follow one rule: a lookup returns `null`, the service throws `notFound()`, the error handler sends `404 {error:{code:"NOT_FOUND"}}`.
 
 ### Pagination, sorting, filtering
-- **Questions** (`GET /questions`): filters are all applied in the database `WHERE`: text (`websearch_to_tsquery`), tags (OR within a category, AND across categories), department, status, `mine=true`. Sort is relevance (`ts_rank`) when searching, otherwise newest first, always with `id` as a tiebreaker so pages are stable. `limit` is 1-50 (default 20); `offset` is capped at **10,000**: past that the API answers 400 and the UI says "narrow your search". The response carries `page: { limit, offset, total }`, with `total` from a second query with the same `WHERE`.
+- **Questions** (`GET /questions`): filters are all applied in the database `WHERE`: text (`websearch_to_tsquery`), tags (OR within a category, AND across categories), department, status, `mine=true`. Sort is relevance (`ts_rank`) when searching, otherwise newest first, always with `id` as a tiebreaker so pages are stable. `limit` is 1-50 (default 20). Paging is by **cursor** (T-30): the response carries `page.nextCursor`, the sort key of the page's last row, and the next request sends it back as `cursor`. The deprecated `offset` is still accepted (capped at 10,000), but never together with `cursor`. `total` comes from a second query with the same `WHERE` (without the cursor condition).
 - **Allowlisted fields**: sort fields are not client-chosen; the schema is a `strictObject`, so an unknown parameter is a 400, not silently ignored.
 - **Admin lists** (users, deleted questions, audit): **cursor (keyset) paging**: `nextCursor` encodes the last row's sort key, so deep pages stay fast (`http/cursor.ts`).
 - *Remember the path's rule*: nothing loads "everything" into memory; filtering, sorting and paging are in SQL.
@@ -189,7 +189,7 @@ Each feature below follows the path's flow. **Web** = what the user does and whi
 
 ## Part C. Every functionality, end to end
 
-Logging, for every feature: `pino-http` logs each request as JSON with a server-generated `reqId` (also returned as `X-Request-Id`), method, URL, status and timing; cookies/authorization/set-cookie headers are redacted; unexpected errors log the full error with that id. Audit events (below) are the *business* log; pino is the *operational* log.
+Logging, for every feature: `pino-http` logs each request as JSON with a server-generated `reqId` (also returned as `X-Request-Id`), the browser's trace id as `traceId` (also `X-Trace-Id`), method, URL, status and timing (not for a successful health or metrics probe); cookies/authorization/set-cookie headers are redacted; unexpected errors log the full error with that id. Audit events (below) are the *business* log; pino is the *operational* log.
 
 ### C1. Sign in
 - **Requirement**: only registered, active users get in; no hint which emails exist.
@@ -203,7 +203,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 
 ### C2. Stay signed in, and sign out
 - **Requirement**: a short-lived access token that renews without logging people out, and a real sign-out.
-- **Web**: `shared/api/client.ts` (refresh once on 401, retry; single-flight so parallel requests don't burn the rotating token). Sign out: sidebar button → `POST /api/auth/logout`.
+- **Web**: `shared/api/client.ts` (refresh once on 401, retry; single-flight so parallel requests don't burn the rotating token; a 35 s deadline on every call; network failures become a `NETWORK` error). Reads that fail with a network error, 502, 503 or 504 are retried twice with jittered backoff by `app/queryClient.ts`; writes never are (T-41). Sign out: sidebar button → `POST /api/auth/logout`.
 - **API**: `POST /auth/refresh`, `POST /auth/logout` (per-IP limit). `auth/service.ts: refresh` claims the token atomically (`updateMany where usedAt is null`): if two requests race, only one wins; reuse of a spent token revokes the whole family. `logout` revokes the family.
 - **Database**: `refresh_token` rows marked used/revoked and a new one inserted. A background job (`maintenance.ts`) purges expired ones every 6 hours.
 - **Tests**: `auth.test.ts` (rotation, reuse detection), `ops.test.ts` (purge), `security.auth.test.ts`.
@@ -213,7 +213,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 - **Web**: `QuestionListPage.tsx` + `components/FilterBar.tsx`. Filters live in the URL (`filters.ts`: `parseFilters`/`toSearchParams`), so a search is bookmarkable and Back works. The box waits 300 ms after typing. Filter dropdowns are keyboard-operable (arrows, Home/End, typeahead). Results come from React Query (`useQuestionSearch`), cached 30 s, previous results stay while the next load.
 - **API**: `GET /api/questions` (validation shown in Stage 03; `resolveTagGroups` turns `technology:react` into ids and rejects unknown tags with 400).
 - **Database**: one statement with `visible(actor)` + filters + ranking, plus a count with the same `WHERE`, plus a lookup of the tags of the returned rows. Reads only.
-- **Response**: `{ items: [...], page: { limit, offset, total } }`.
+- **Response**: `{ items: [...], page: { limit, offset, total, nextCursor } }` (`offset` is deprecated and 0 when paging by cursor; `nextCursor` is null on the last page).
 - **Tests**: `visibility.test.ts` (client restriction cannot be detected via search, filters, paging or id), `security.access.test.ts`, `security.input.test.ts` (injection payloads, tsquery operators, NUL), `filters.property.test.ts` (URL round trip), E2E "who sees what" (the word *zebrafish* is a MERN-only seeded question: only MERN-granted users find it).
 
 ### C4. Open a question and read its history
@@ -263,21 +263,21 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 
 ### C10. Admin: users
 - **Web**: `admin/AdminUsersPage.tsx` + `UserDialog.tsx`: search by name/email (debounced), **Load more** (cursor paging), add/edit dialog (name, email, role, active, password, department checkboxes), delete with confirm, a **Deleted users** list with Restore.
-- **API** (`modules/admin/routes.ts`, all behind `requireAuth` → rate limit → `requireRole('ADMIN')`): `GET/POST /admin/users`, `PATCH/DELETE /admin/users/:id`, `PUT /admin/users/:id/clients`, `POST /admin/users/:id/restore`.
+- **API** (`modules/admin/routes.ts`, all behind `requireAuth` → rate limit → `requireRole('ADMIN')`): `GET/POST /admin/users`, `PATCH/DELETE /admin/users/:id`, `PUT /admin/users/:id/departments`, `POST /admin/users/:id/restore`.
 - **Logic** (`admin/users.ts`): email unique (409 `EMAIL_EXISTS`), password hashed before the transaction (Argon2 is slow by design); you cannot change your own role or deactivate yourself; **the last active admin cannot be removed or demoted** (checked inside the transaction, so two admins can't demote each other at once); setting a password or deactivating signs the user out everywhere; a restored user comes back **inactive** until activated.
 - **Database**: `app_user`, `department_grant` (replaced as a set), `refresh_token` (revoked), `audit_event` (`USER_CREATED`, `USER_UPDATED`, `USER_ROLE_CHANGED`, `USER_DELETED`, `USER_RESTORED`, `USER_CLIENTS_CHANGED`).
 - **Tests**: `admin.test.ts`, `admin.manage.test.ts`, `admin.paging.test.ts`; the `%`/`_` in a search is escaped so it finds them literally.
 
 ### C11. Admin: departments
 - **Web**: `AdminDepartmentsPage.tsx` (list with user counts, create/edit dialog, delete confirm that first shows the **impact**, deleted list with Restore).
-- **API**: `GET/POST /admin/clients`, `PATCH/DELETE /admin/clients/:id`, `GET /admin/clients/:id/impact`, `POST /admin/clients/:id/restore`.
+- **API**: `GET/POST /admin/departments`, `PATCH/DELETE /admin/departments/:id`, `GET /admin/departments/:id/impact`, `POST /admin/departments/:id/restore`.
 - **Logic** (`admin/departments.ts`): unique name (409 `DEPARTMENT_EXISTS`); `impact` = how many questions, how many pending, how many users, how many technologies would be hidden; **delete** hides the department (its questions disappear via the visibility rule) and archives the technologies **only it used**, tagging them with `archived_by_department_id`; **restore** brings back exactly those, and a technology an admin archived by hand stays archived.
 - **Tests**: `admin.manage.test.ts`, web `admin.departments.test.tsx`, `admin.restore.test.tsx`.
 
 ### C12. Admin: technologies per department, and "Other"
 - **Requirement**: a Python question should offer Django, not React; a shared technology like Node.js appears under two departments but is one technology.
 - **Web**: `DepartmentTechnologies.tsx` (inside the department dialog: active list with Rename/Remove, Archived list with Restore, suggestions of technologies other departments already have), `OtherTechnologies.tsx` (technologies with no department).
-- **API**: `GET/POST /admin/clients/:id/technologies`, `DELETE/POST …/technologies/:tagId[/restore]`, `PATCH /admin/technologies/:id`, `GET /admin/technologies/other`, archive/restore for "Other".
+- **API**: `GET/POST /admin/departments/:id/technologies`, `DELETE/POST …/technologies/:tagId[/restore]`, `PATCH /admin/technologies/:id`, `GET /admin/technologies/other`, archive/restore for "Other".
 - **Logic** (`admin/technologies.ts`): names are matched by a normalised key (`keyOf`: NFKC, lower-case, ignore spaces `.` `-` `_`) so "Next.js" and "next js" are one technology; the stored `value` is a URL-safe slug (`slugOf`: `C++` → `c-plus-plus`); adding links an existing technology or creates it; **remove** unlinks when shared, archives when exclusive; concurrent adds of the same name are handled by retrying on the unique-constraint error.
 - **Database**: `tag`, `department_tag`, `audit_event` (`TAG_CREATED`, `TAG_LINKED`, `TAG_UNLINKED`, `TAG_ARCHIVED`, `TAG_RESTORED`, `TAG_UPDATED`).
 - **Tests**: `admin.manage.test.ts`, `properties.test.ts` (name keys/slugs over generated input), web `department.technologies.test.tsx`, `admin.other.test.tsx`.
@@ -300,7 +300,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 - **Tests**: `audit.viewer.test.ts`, `audit.immutable.test.ts`, `pure.examples.test.ts` + `properties.test.ts` (CSV safety).
 
 ### C16. Reference data used by every screen
-- `GET /api/tags` (`?for=filter` narrows Technology to the caller's departments and hides archived) and `GET /api/clients` (only the departments **you** hold, each with its technologies). Both go through the same rate limit as the admin pages. Used to build filters and the form.
+- `GET /api/tags` (`?for=filter` narrows Technology to the caller's departments and hides archived) and `GET /api/departments` (only the departments **you** hold, each with its technologies). Both go through the same rate limit as the admin pages. Used to build filters and the form.
 
 ### C17. How-it-works page, API docs, health, metrics
 - **How it works** (`/how-it-works`, public): this application explained in the browser with feature walkthroughs, roles, grants, request flow, database and security tabs.
@@ -328,7 +328,7 @@ Logging, for every feature: `pino-http` logs each request as JSON with a server-
 API tests run against an isolated `qb_test` database that the suite creates, migrates and truncates; the end-to-end suite uses its own `qb_e2e` and ports, so neither touches development data. **TDD** was used for hardening: the attack test is written first and asserts the *secure* behaviour; a failing test is a finding; the smallest fix turns it green and the test stays.
 
 ### Structured logging
-See the paragraph at the start of Part C. To investigate a problem: take the `X-Request-Id` from the response (or the error report), search the JSON logs for that `reqId`, and read the request line, any `unhandled error` entry and the audit row if it was a business action.
+See the paragraph at the start of Part C. To investigate a problem: take the `X-Request-Id` or the trace id from the response (a server error on screen ends with `(reference <trace id>)`), search the JSON logs for that `reqId` or `traceId` (`docs/observability.md`), and read the request line, any `unhandled error` entry and the audit row if it was a business action.
 
 ### Docker
 - `apps/api/Dockerfile`: multi-stage. A `build` stage compiles; a `migrate` stage (has the Prisma CLI) runs migrations and creates the first admin; the small `runtime` stage has production dependencies only, **no Prisma CLI**, runs as a non-root user.
@@ -352,7 +352,7 @@ Not built. What exists that maps to the concepts: environment-based configuratio
 8. Where is validation, and why before authorization logic? *(Zod strict schemas in the route chain; bad input never reaches business code.)*
 9. How are errors shaped, and what does a client see on a bug? *(One `AppError`/`errorHandler`; a generic 500 with the detail only in the server log under the request id.)*
 10. Why Prisma for writes but raw SQL for reads here? *(Transactions and audit consistency vs. one composable `WHERE` for the visibility rule, full-text and trigram search.)*
-11. How do you page efficiently? *(Offset with a cap for relevance-ranked search; cursor paging for admin lists; everything in SQL.)*
+11. How do you page efficiently? *(Cursor (keyset) paging everywhere, in SQL: the cursor carries the last row's sort key, so a deep page costs the same as the first. Offset made page 500 of 10,000 read and sort every row, 16 ms against 0.2 ms; see `docs/perf.md`. The cursor holds the key itself and never looks a row up, so it cannot reveal a hidden question.)*
 12. Why soft delete, and how is restore safe? *(History/authorship stay valid; restore of a department revives exactly the technologies its delete archived.)*
 13. What stops an admin removing the last admin? *(A check inside the transaction.)*
 14. How do you know authorization is not skipped on a new route? *(The route manifest sweep fails the build.)*
@@ -366,7 +366,7 @@ Not built. What exists that maps to the concepts: environment-based configuratio
 - **Azure Entra ID / OAuth**: sign-in is the app's own email-and-password with JWT cookies. There is no multi-factor sign-in and no self-service password change or reset (an admin sets passwords).
 - **Next.js path** (Route Handlers, Server Actions, tRPC): not used; this is the Express path.
 - **OpenTelemetry / correlation across services**: not built; there is a single service, a request id and Prometheus metrics.
-- **CI/CD**: a GitHub Actions workflow is written (`.github/workflows/ci.yml`) and each of its commands was run locally, but it has not yet run on GitHub.
-- Things that are real but limited: the question search pages by offset (capped), and sessions/rate limits are per-process unless `REDIS_URL` is set.
+- **CI/CD**: a GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push and pull request and is green on GitHub (T-24 onwards; T-43 added a secret scan and an image scan to it).
+- Things that are real but limited: a relevance-sorted search can repeat or miss a question that is edited while you page (its rank can change), there is no jumping to page N (you step with Previous and Next), and sessions/rate limits are per-process unless `REDIS_URL` is set.
 
 For the 201 path: concurrency (advisory/row locks, edit conflicts), transactions, repository pattern, observability and CI/CD are already started here and are the natural things to deepen.

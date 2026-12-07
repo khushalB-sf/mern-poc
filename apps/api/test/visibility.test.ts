@@ -38,7 +38,7 @@ beforeAll(async () => {
       text: 'How does Acme use the zebrafish pipeline?',
       notes: 'Deploys nightly.',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       tags: ['technology:nodejs', 'seniority:senior'],
     })
   ).id;
@@ -46,14 +46,14 @@ beforeAll(async () => {
     text: 'Describe the Acme release train',
     notes: 'Mentions the quokka rollout.', // keyword only in the notes
     authorId: users.authorAcme.id,
-    clientId: acme.id,
+    departmentId: acme.id,
     tags: ['technology:nodejs', 'seniority:senior'],
   });
   await addQuestion(db, world, {
     text: 'What changed in the Globex narwhal billing flow?',
     notes: 'Invoices.',
     authorId: users.authorGlobex.id,
-    clientId: globex.id,
+    departmentId: globex.id,
     tags: ['technology:react', 'seniority:mid'],
   });
 });
@@ -67,6 +67,7 @@ const shape = (res: request.Response) => {
   const headers = { ...res.headers };
   delete headers.date;
   delete headers['x-request-id'];
+  delete headers['x-trace-id']; // made per request (T-39), like the request id
   return { status: res.status, headers, body: res.body };
 };
 
@@ -85,7 +86,11 @@ const cases = (acmeId: string) =>
       'q=zebrafish&tags=technology:nodejs',
       'q=qqqqnomatch&tags=technology:nodejs',
     ],
-    ['clientId filter', `clientId=${acmeId}`, 'clientId=00000000-0000-4000-8000-000000000000'],
+    [
+      'departmentId filter',
+      `departmentId=${acmeId}`,
+      'departmentId=00000000-0000-4000-8000-000000000000',
+    ],
     ['offset past the end', 'q=zebrafish&offset=50', 'q=qqqqnomatch&offset=50'],
     [
       'multi-category tag filter + paging',
@@ -123,9 +128,9 @@ describe('SEC-04: users without client permission cannot tell restricted questio
       expect((await as(user.id)('/api/questions?tags=technology:nodejs')).body.page.total).toBe(
         3 - 1,
       ); // Acme's two only
-      expect((await as(user.id)(`/api/questions?clientId=${world.acme.id}`)).body.page.total).toBe(
-        2,
-      );
+      expect(
+        (await as(user.id)(`/api/questions?departmentId=${world.acme.id}`)).body.page.total,
+      ).toBe(2);
     }
   });
 
@@ -176,7 +181,7 @@ describe('IMP-02: a restricted question by ID looks exactly like a nonexistent o
   it('permitted users get the question', async () => {
     const res = await as(world.users.reviewer.id)(`/api/questions/${acmeQuestionId}`);
     expect(res.status).toBe(200);
-    expect(res.body.question.client).toMatchObject({ id: world.acme.id });
+    expect(res.body.question.department).toMatchObject({ id: world.acme.id });
   });
 
   it('a malformed id is a 400 for everyone, regardless of existence', async () => {
@@ -194,7 +199,7 @@ describe('authentication and validation (SEC-01, SEC-02)', () => {
     ['unknown tag category', 'tags=colour:red'],
     ['unknown tag value in a known category', 'tags=technology:cobol'],
     ['malformed tag', 'tags=react'],
-    ['bad clientId', 'clientId=nope'],
+    ['bad departmentId', 'departmentId=nope'],
     ['limit too large', 'limit=51'],
     ['limit zero', 'limit=0'],
     ['negative offset', 'offset=-1'],
@@ -238,7 +243,7 @@ describe('FR-03..FR-06, FR-17: filter, keyword, pagination (as a user who sees e
     const page = async (offset: number) =>
       (await all()(`/api/questions?limit=2&offset=${offset}`)).body;
     const [p1, p2, p3] = [await page(0), await page(2), await page(4)];
-    expect(p1.page).toEqual({ limit: 2, offset: 0, total: 4 });
+    expect(p1.page).toMatchObject({ limit: 2, offset: 0, total: 4 });
     expect(p3.items).toEqual([]);
     const ids = [...p1.items, ...p2.items].map((i: { id: string }) => i.id);
     expect(new Set(ids).size).toBe(4);
@@ -249,7 +254,7 @@ describe('FR-03..FR-06, FR-17: filter, keyword, pagination (as a user who sees e
     expect(res.body.items[0]).toMatchObject({
       text: 'How does Acme use the zebrafish pipeline?',
       answerNotes: 'Deploys nightly.',
-      client: { id: world.acme.id, name: 'Acme' },
+      department: { id: world.acme.id, name: 'Acme' },
       author: { name: 'authorAcme' },
     });
     expect(res.body.items[0].tags).toEqual(
@@ -262,9 +267,9 @@ describe('FR-03..FR-06, FR-17: filter, keyword, pagination (as a user who sees e
 });
 
 describe('IMP-01: supporting endpoints do not disclose restricted data', () => {
-  it('GET /clients lists only the clients the caller is granted', async () => {
+  it('GET /departments lists only the clients the caller is granted', async () => {
     const names = async (userId: string) =>
-      (await as(userId)('/api/clients')).body.items.map((c: { name: string }) => c.name);
+      (await as(userId)('/api/departments')).body.items.map((c: { name: string }) => c.name);
     expect(await names(world.users.authorA.id)).toEqual([]);
     expect(await names(world.users.authorAcme.id)).toEqual(['Acme']);
     expect(await names(world.users.authorGlobex.id)).toEqual(['Globex']);
@@ -297,7 +302,7 @@ describe('IMP-01: supporting endpoints do not disclose restricted data', () => {
   });
 
   it('both require authentication', async () => {
-    expect((await request(app).get('/api/clients')).status).toBe(401);
+    expect((await request(app).get('/api/departments')).status).toBe(401);
     expect((await request(app).get('/api/tags')).status).toBe(401);
   });
 });

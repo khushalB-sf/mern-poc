@@ -207,6 +207,7 @@ describe('error handler', () => {
         out.status = s;
         return this;
       },
+      setHeader() {},
       json(b: never) {
         out.body = b;
       },
@@ -235,9 +236,23 @@ describe('error handler', () => {
   });
 
   it('turns anything else into a generic 500 that leaks nothing', () => {
-    const out = send(new Error('connect ECONNREFUSED 10.0.0.5:5432 password=hunter2'));
+    const out = send(new Error('something broke at 10.0.0.5 password=hunter2'));
     expect(out.status).toBe(500);
+    expect(JSON.stringify(out.body)).not.toMatch(/10\.0\.0\.5|hunter2/);
+  });
+
+  // T-41: "the database is unreachable" used to be this same 500. It is a 503 now (a 500 says "a bug", which nobody should retry),
+  // and the body must leak exactly as little as the 500 does.
+  it('turns an unreachable database into a 503 that leaks nothing', () => {
+    const out = send(new Error('connect ECONNREFUSED 10.0.0.5:5432 password=hunter2'));
+    expect(out.status).toBe(503);
     expect(JSON.stringify(out.body)).not.toMatch(/ECONN|10\.0\.0\.5|hunter2/);
+    expect(out.body).toEqual({
+      error: {
+        code: 'UNAVAILABLE',
+        message: 'The service is temporarily unavailable, try again in a moment',
+      },
+    });
   });
 });
 

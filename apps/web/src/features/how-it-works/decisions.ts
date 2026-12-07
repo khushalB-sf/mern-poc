@@ -211,10 +211,11 @@ export const DECISION_AREAS: DecisionArea[] = [
       {
         title: 'Paging that matches the data',
         chosen:
-          'Question search uses limit and offset (“give me N rows, skipping the first M”), with offset capped at 10,000. Admin lists use cursor (keyset) paging: “give me the rows after this one”.',
-        why: 'Search is ranked by relevance, which a cursor cannot express simply. The cap stops deep paging from getting slow. Name-ordered admin lists page cheaply by a (name, id) cursor.',
-        instead: 'Offset everywhere; cursors everywhere.',
-        cost: 'Two paging styles to know.',
+          'Every list uses cursor (keyset) paging: “give me the rows after this one”. The question list’s cursor holds the last row’s sort key (relevance, created time, id), so it works for ranked search too. The old offset (“skip the first M”) still works but is deprecated.',
+        why: 'Offset makes the database read and sort every row it skips: at 10,000 questions page 500 took 16 ms against 0.2 ms for the same position by cursor. Offset also repeats or skips a row if one is added while you read. The cursor carries its key and never looks a row up, so it cannot reveal a hidden question.',
+        instead:
+          'Keep offset and cap it at 10,000 (what we had); a server-side page token; a “Load more” list.',
+        cost: 'No jumping to page N: you step with Previous and Next. A relevance-sorted search can repeat or miss a question that is edited while you page.',
       },
       {
         title: 'Logs, probes and metrics',
@@ -315,12 +316,12 @@ export const DECISION_AREAS: DecisionArea[] = [
         cost: 'A true purge needs deliberate, ordered deletes.',
       },
       {
-        title: 'The database says department; the API still says client',
+        title: 'The API says department, after a three-step change (it used to say client)',
         chosen:
-          'The tables (department, department_grant, department_tag), the Prisma models and the server code say department. The public API (the /clients paths, clientId fields and audit event names) still says client, so callers and old audit rows are unaffected.',
-        why: 'The interface and docs always said department, so the database now matches them. Renaming the API as well would break every caller and rewrite history for no behaviour gain.',
-        instead: 'Renaming the API too, or leaving the table called client.',
-        cost: 'Two words for one thing at the API boundary, explained in a glossary.',
+          'The tables, the server code and the public API all say department. The API was renamed with expand and contract: (1) accept and return both names, (2) move the web app to the new ones, (3) deprecate the old names with a Deprecation header, check that nothing still sent them, then remove them. Each step was deployable on its own. The audit log keeps the old spelling (client event names and the clientId payload key) because it is append-only.',
+        why: 'A public contract is a promise to callers you cannot see (an old browser tab, a bookmark). Renaming in one step breaks them; three steps break no one, and the last step is only taken once the evidence says it is safe.',
+        instead: 'Leaving the API saying client for ever, or renaming it in one step.',
+        cost: 'Three deployable steps instead of one search-and-replace, and a permanent exception for audit rows. The runbook in docs/runbook-migrations.md says how to do it again.',
       },
       {
         title: 'A question’s department never changes',
@@ -381,12 +382,13 @@ export const DECISION_AREAS: DecisionArea[] = [
         cost: 'The generated text is plainer than real questions.',
       },
       {
-        title: 'Statement timeout',
+        title: 'Every wait has a bound, and the bounds nest',
         chosen:
-          'Every connection aborts a statement that runs longer than DB_STATEMENT_TIMEOUT_MS.',
-        why: 'One extremely slow query cannot hold a database connection forever.',
-        instead: 'No limit.',
-        cost: 'A legitimately slow query fails and has to be tuned.',
+          'A statement that runs longer than DB_STATEMENT_TIMEOUT_MS (15 s) is aborted, and a request waits at most DB_CONNECT_TIMEOUT_MS (2 s) for a database connection. Around them: nginx waits 30 s for the API and the browser 35 s for everything. A busy or unreachable database is a 503 with Retry-After, not a 500.',
+        why: 'Nothing waits forever, and the wait closest to the problem gives up first, so the error names the real cause. A 503 tells a client the situation is temporary; a 500 says "bug" and nobody should retry it.',
+        instead:
+          'No limits (a silent database held a request for ever); one big timeout at the edge (the real cause is then hidden).',
+        cost: 'A legitimately slow query fails and has to be tuned. Five numbers have to be kept in order: a test holds them.',
       },
     ],
   },
@@ -557,7 +559,7 @@ export const DECISION_AREAS: DecisionArea[] = [
       {
         title: 'A continuous-integration workflow',
         chosen:
-          'A GitHub Actions workflow (an automatic pipeline) runs lint, type-check, formatting, both test suites, builds, a dependency audit and the browser tests. It has been checked command by command locally but has not run on GitHub yet.',
+          'A GitHub Actions workflow (an automatic pipeline) runs lint, type-check, formatting, both test suites, builds, a dependency audit and the browser tests. It runs on every push and pull request and is green on GitHub; since T-43 it also scans the git history for secrets and the three container images for known vulnerabilities.',
         why: 'The checks should run on every change without anyone remembering to.',
         instead: 'Running checks by hand.',
         cost: 'Not yet proven in the hosted environment.',

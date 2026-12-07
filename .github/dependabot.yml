@@ -1,0 +1,49 @@
+# Dependency updates as pull requests. Every dependency here is pinned to an exact version, so nothing updates by itself:
+# without this file a fixed vulnerability is only picked up when someone remembers. Pull requests go to `dev` (where work
+# lands), not `main`. Minor and patch bumps arrive as one grouped pull request a week; a major version is its own, so it
+# is read on its own. At most five open at a time so a week away does not become a wall of them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(deps)'
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(ci)'
+
+  # Base images: node and nginx in the two Dockerfiles, postgres and caddy in compose.yaml.
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web]
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(docker)'
+
+  - package-ecosystem: docker-compose
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(docker)'

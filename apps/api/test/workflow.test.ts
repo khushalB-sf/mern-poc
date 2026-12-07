@@ -31,7 +31,7 @@ describe('GET /questions/summary', () => {
     await addQuestion(db, world, {
       text: 'Pending in Acme',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       status: 'PENDING',
     });
     await addQuestion(db, world, {
@@ -42,18 +42,18 @@ describe('GET /questions/summary', () => {
     await addQuestion(db, world, {
       text: 'Pending in Globex',
       authorId: users.authorGlobex.id,
-      clientId: globex.id,
+      departmentId: globex.id,
       status: 'PENDING',
     });
     await addQuestion(db, world, {
       text: 'Approved in Acme',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
     });
     await addQuestion(db, world, {
       text: 'Rejected in Acme',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       status: 'REJECTED',
     });
     await addQuestion(db, world, {
@@ -78,7 +78,7 @@ describe('GET /questions/summary', () => {
     await addQuestion(db, world, {
       text: 'a',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       status: 'PENDING',
     });
     await addQuestion(db, world, { text: 'b', authorId: users.authorAcme.id, status: 'PENDING' });
@@ -95,7 +95,7 @@ describe('GET /questions/summary', () => {
     await addQuestion(db, world, {
       text: 'secret pending',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       status: 'PENDING',
     });
     expect((await summary(users.reviewerNoGrant)).toReview).toBe(0);
@@ -150,7 +150,7 @@ describe('GET /questions?mine=true', () => {
     await addQuestion(db, world, {
       text: 'Acme only',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
     });
     await db.departmentGrant.deleteMany({ where: { userId: users.authorAcme.id } });
     expect((await as(users.authorAcme, 'get', '/api/questions?mine=true')).body.items).toEqual([]);
@@ -201,13 +201,13 @@ describe('authors can withdraw their own unreviewed questions', () => {
     const pending = await addQuestion(db, world, {
       text: 'Acme pending',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
       status: 'PENDING',
     });
     const approved = await addQuestion(db, world, {
       text: 'Acme approved',
       authorId: users.authorAcme.id,
-      clientId: acme.id,
+      departmentId: acme.id,
     });
     expect((await del(users.reviewer, pending.id)).status).toBe(403); // can see it, may not delete it
     expect((await del(users.plainAcme, approved.id)).status).toBe(403);
@@ -226,7 +226,7 @@ describe('notifications', () => {
     addQuestion(db, world, {
       text: 'Please review me',
       authorId: world.users.authorAcme.id,
-      clientId: world.acme.id,
+      departmentId: world.acme.id,
       status: 'PENDING',
     });
   const review = (u: { id: string }, id: string, body: object) =>

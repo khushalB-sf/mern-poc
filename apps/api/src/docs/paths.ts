@@ -1,4 +1,14 @@
-import { R, errorResponse, idParam, json, ref, secured } from './common.js';
+import {
+  R,
+  errorResponse,
+  idParam,
+  idempotencyKeyParam,
+  json,
+  keyReused,
+  ref,
+  secured,
+  securedOrKey,
+} from './common.js';
 
 export const paths = {
   '/health': {
@@ -117,7 +127,7 @@ export const paths = {
       summary: 'Tag categories and values (global taxonomy, no counts)',
       description:
         "With `for=filter`, the Technology category is narrowed to technologies used by the caller's departments.",
-      security: secured,
+      security: securedOrKey,
       parameters: [
         {
           name: 'for',
@@ -161,11 +171,11 @@ export const paths = {
       },
     },
   },
-  '/clients': {
+  '/departments': {
     get: {
       tags: ['Reference data'],
       summary: 'Departments you are granted (ADMIN: all). Others are never disclosed',
-      security: secured,
+      security: securedOrKey,
       responses: {
         200: {
           description: 'OK',
@@ -199,8 +209,8 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Search and filter questions',
       description:
-        "One database query applies visibility, keyword search, tag filters, counting and paging. **Filters:** values within a category are OR'd, categories are AND'ed, e.g. `tags=technology:react,technology:nodejs,seniority:senior` means (React OR Node) AND Senior. **Keyword:** Postgres full-text search over question text and answer notes (English stemming, `websearch` syntax). Ordered by relevance when `q` is given, otherwise newest first. A user without a client grant gets results identical to a genuine zero-match for anything matching only that client's questions.",
-      security: secured,
+        "One database query applies visibility, keyword search, tag filters, counting and paging. **Filters:** values within a category are OR'd, categories are AND'ed, e.g. `tags=technology:react,technology:nodejs,seniority:senior` means (React OR Node) AND Senior. **Keyword:** Postgres full-text search over question text and answer notes (English stemming, `websearch` syntax). Ordered by relevance when `q` is given, otherwise newest first. A user without a department grant gets results identical to a genuine zero-match for anything matching only that department's questions.",
+      security: securedOrKey,
       parameters: [
         {
           name: 'q',
@@ -218,7 +228,7 @@ export const paths = {
           description: 'Comma-separated `category:value`. Unknown category or value is a 400.',
         },
         {
-          name: 'clientId',
+          name: 'departmentId',
           in: 'query',
           schema: { type: 'string', format: 'uuid' },
           description: 'Only questions of this department (zero results if you are not granted it)',
@@ -244,9 +254,19 @@ export const paths = {
           schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
         },
         {
+          name: 'cursor',
+          in: 'query',
+          schema: { type: 'string' },
+          description:
+            "`page.nextCursor` from the previous response: continue after that page's last question. Its cost does not depend on how deep you are. Opaque and tied to the search that produced it: a malformed cursor, or one from a different kind of search (with or without a keyword), is a 400. Sending `cursor` together with `offset` is a 400.",
+        },
+        {
           name: 'offset',
           in: 'query',
-          schema: { type: 'integer', minimum: 0, maximum: 10000, default: 0 },
+          deprecated: true,
+          schema: { type: 'integer', minimum: 0, maximum: 10000 },
+          description:
+            'Deprecated: skips that many rows, so deep pages are slower (about 16 ms at offset 9,980 on 10,000 questions against 0.2 ms for the first page). Use `cursor`. Defaults to 0 when neither is sent.',
         },
       ],
       responses: {
@@ -260,8 +280,9 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Add a question (AUTHOR starts PENDING; ADMIN is approved at once)',
       description:
-        'Near-duplicates (trigram similarity >= 0.6, compared only against questions you can see) return **409** with the matches and store nothing. If it genuinely differs, resubmit with `confirmNotDuplicate: true`; the override is recorded. `clientId` requires a grant for that client and cannot be changed later.',
+        'Near-duplicates (trigram similarity >= 0.6, compared only against questions you can see) return **409** with the matches and store nothing. If it genuinely differs, resubmit with `confirmNotDuplicate: true`; the override is recorded. `departmentId` requires a grant for that department and cannot be changed later.',
       security: secured,
+      parameters: [idempotencyKeyParam],
       requestBody: { required: true, content: json(ref('CreateQuestionBody')) },
       responses: {
         201: {
@@ -272,11 +293,12 @@ export const paths = {
         401: R[401],
         403: R[403],
         404: errorResponse(
-          '`clientId` unknown or not granted to you (identical)',
+          '`departmentId` unknown or not granted to you (identical)',
           'NOT_FOUND',
-          'Client not found',
+          'Department not found',
         ),
         409: { description: 'Suspected duplicate', content: json(ref('DuplicateError')) },
+        422: keyReused,
         429: R[429],
       },
     },
@@ -285,7 +307,7 @@ export const paths = {
     get: {
       tags: ['Questions'],
       summary: 'One question',
-      security: secured,
+      security: securedOrKey,
       parameters: [idParam],
       responses: {
         200: {
@@ -301,7 +323,7 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Edit a question',
       description:
-        'Visibility is checked first (invisible = 404), then role: the AUTHOR of the question, or an ADMIN (any question), may edit it; everyone else gets 403. A real edit by an author sends the question back to `PENDING` and clears the earlier review; an admin edit leaves the status alone. `clientId` is immutable: sending it is a 400. A no-op edit records nothing. Send `expectedUpdatedAt` (the `updatedAt` you were looking at) and the save is refused with 409 `EDIT_CONFLICT` if someone changed the question since, so one edit never silently overwrites another.',
+        'Visibility is checked first (invisible = 404), then role: the AUTHOR of the question, or an ADMIN (any question), may edit it; everyone else gets 403. A real edit by an author sends the question back to `PENDING` and clears the earlier review; an admin edit leaves the status alone. `departmentId` is immutable: sending it is a 400. A no-op edit records nothing. Send `expectedUpdatedAt` (the `updatedAt` you were looking at) and the save is refused with 409 `EDIT_CONFLICT` if someone changed the question since, so one edit never silently overwrites another.',
       security: secured,
       parameters: [idParam],
       requestBody: { required: true, content: json(ref('PatchQuestionBody')) },
@@ -344,7 +366,7 @@ export const paths = {
       description:
         'Checked in order: visibility (invisible = 404), role (403, also for a reviewer reviewing their own question), state (409 `NOT_PENDING` if already decided; an ADMIN may overturn an earlier decision). A note is required when rejecting.',
       security: secured,
-      parameters: [idParam],
+      parameters: [idParam, idempotencyKeyParam],
       requestBody: { required: true, content: json(ref('ReviewBody')) },
       responses: {
         200: {
@@ -360,6 +382,7 @@ export const paths = {
           'NOT_PENDING',
           'This question has already been reviewed',
         ),
+        422: keyReused,
       },
     },
   },
@@ -431,7 +454,7 @@ export const paths = {
       tags: ['Questions'],
       summary: 'Change history: who added/edited and when',
       description: 'Only for questions you can see. Duplicate-override details are not exposed.',
-      security: secured,
+      security: securedOrKey,
       parameters: [idParam],
       responses: {
         200: {

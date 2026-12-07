@@ -13,15 +13,17 @@ import {
 describe('filters <-> URL', () => {
   it('parses a full URL', () => {
     const f = parseFilters(
-      new URLSearchParams('q=hooks&tags=technology:react,seniority:senior&clientId=c1&page=3'),
+      new URLSearchParams(
+        'q=hooks&tags=technology:react,seniority:senior&departmentId=c1&cursor=abc_-123',
+      ),
     );
     expect(f).toEqual({
       q: 'hooks',
       tags: ['seniority:senior', 'technology:react'],
-      clientId: 'c1',
+      departmentId: 'c1',
       status: '',
       mine: false,
-      page: 3,
+      cursor: 'abc_-123',
     });
   });
 
@@ -37,8 +39,9 @@ describe('filters <-> URL', () => {
 
   it('uses safe defaults for an empty or hostile URL', () => {
     expect(parseFilters(new URLSearchParams(''))).toEqual(EMPTY_FILTERS);
-    for (const page of ['0', '-4', 'abc', '']) {
-      expect(parseFilters(new URLSearchParams({ page })).page).toBe(1);
+    // The old numbered-page URL no longer means anything: it is ignored, not misread (first page).
+    for (const stale of ['?page=3', '?page=0', '?page=abc']) {
+      expect(parseFilters(new URLSearchParams(stale)).cursor).toBe('');
     }
     expect(parseFilters(new URLSearchParams('tags=,,')).tags).toEqual([]);
   });
@@ -48,10 +51,10 @@ describe('filters <-> URL', () => {
     const f = {
       q: 'a b',
       tags: ['type:coding', 'technology:go'],
-      clientId: 'c1',
+      departmentId: 'c1',
       status: 'APPROVED' as const,
       mine: true,
-      page: 2,
+      cursor: 'eyJ4IjoxfQ',
     };
     expect(parseFilters(toSearchParams(f))).toEqual({
       ...f,
@@ -59,20 +62,30 @@ describe('filters <-> URL', () => {
     });
   });
 
-  it('builds the API query with limit and offset from the page', () => {
+  it('builds the API query with the limit and the cursor, and never an offset', () => {
     const sp = new URLSearchParams(
-      toApiQuery({ ...EMPTY_FILTERS, q: '  closure ', tags: ['technology:react'], page: 3 }),
+      toApiQuery({
+        ...EMPTY_FILTERS,
+        q: '  closure ',
+        tags: ['technology:react'],
+        cursor: 'next-page-token',
+      }),
     );
     expect(sp.get('limit')).toBe(String(PAGE_SIZE));
-    expect(sp.get('offset')).toBe(String(2 * PAGE_SIZE));
+    expect(sp.get('cursor')).toBe('next-page-token');
+    expect(sp.has('offset')).toBe(false); // offset is deprecated, and sending both is a 400
     expect(sp.get('q')).toBe('closure'); // trimmed
     expect(sp.get('tags')).toBe('technology:react');
     expect(new URLSearchParams(toApiQuery(EMPTY_FILTERS)).has('q')).toBe(false);
   });
 
-  it('toggling a tag adds/removes it and returns to page 1', () => {
-    const on = toggleTag({ ...EMPTY_FILTERS, page: 4 }, 'technology:react');
-    expect(on).toMatchObject({ tags: ['technology:react'], page: 1 });
+  it('the first page sends no cursor at all', () => {
+    expect(new URLSearchParams(toApiQuery(EMPTY_FILTERS)).has('cursor')).toBe(false);
+  });
+
+  it('toggling a tag adds/removes it and returns to the first page', () => {
+    const on = toggleTag({ ...EMPTY_FILTERS, cursor: 'somewhere-deep' }, 'technology:react');
+    expect(on).toMatchObject({ tags: ['technology:react'], cursor: '' });
     expect(toggleTag(on, 'technology:react').tags).toEqual([]);
   });
 
@@ -82,12 +95,30 @@ describe('filters <-> URL', () => {
         ...EMPTY_FILTERS,
         q: 'x',
         tags: ['a:b', 'c:d'],
-        clientId: 'c1',
+        departmentId: 'c1',
         status: 'PENDING',
       }),
     ).toBe(4);
     expect(hasAnyFilter({ ...EMPTY_FILTERS, q: 'x' })).toBe(true);
     expect(hasAnyFilter(EMPTY_FILTERS)).toBe(false);
+  });
+});
+
+describe('links made before the client -> department rename (T-32)', () => {
+  it('still filters by department when the address says ?clientId=, and rewrites it as departmentId', () => {
+    const f = parseFilters(new URLSearchParams('clientId=c1&tags=technology:react'));
+    expect(f.departmentId).toBe('c1');
+    // The list sends the new name to the API and writes the new name to the address bar.
+    expect(toApiQuery(f)).toContain('departmentId=c1');
+    expect(toApiQuery(f)).not.toContain('clientId');
+    expect(toSearchParams(f).get('departmentId')).toBe('c1');
+    expect(toSearchParams(f).has('clientId')).toBe(false);
+  });
+
+  it('prefers the new name when a link has both', () => {
+    expect(parseFilters(new URLSearchParams('departmentId=new&clientId=old')).departmentId).toBe(
+      'new',
+    );
   });
 });
 

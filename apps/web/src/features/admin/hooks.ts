@@ -25,7 +25,7 @@ import {
   renameTechnology,
   setOtherTechnologyArchived,
   restoreDepartmentTechnology,
-  setUserClients,
+  setUserDepartments,
   updateDepartment,
   updateUser,
   NO_USER_FILTERS,
@@ -64,7 +64,7 @@ function useAdminMutation<V, R>(fn: (v: V) => Promise<R>) {
     mutationFn: fn,
     onSuccess: () =>
       Promise.all(
-        ['admin', 'clients', 'questions', 'tags'].map((k) =>
+        ['admin', 'departments', 'questions', 'tags'].map((k) =>
           qc.invalidateQueries({ queryKey: [k] }),
         ),
       ),
@@ -80,8 +80,8 @@ export const useUpdateUser = () =>
   useAdminMutation(({ id, patch }: { id: string; patch: UserPatch }) => updateUser(id, patch));
 export const useDeleteUser = () => useAdminMutation((id: string) => deleteUser(id));
 export const useSetUserDepartments = () =>
-  useAdminMutation(({ id, clientIds }: { id: string; clientIds: string[] }) =>
-    setUserClients(id, clientIds),
+  useAdminMutation(({ id, departmentIds }: { id: string; departmentIds: string[] }) =>
+    setUserDepartments(id, departmentIds),
   );
 
 export const useCreateDepartment = () =>

@@ -6,9 +6,9 @@ Status: **Implemented (T-01..T-23). Written before the code and corrected agains
 
 | The product says | The code and API say | Notes |
 | --- | --- | --- |
-| Department | table `department` (Prisma model `Department`); in the public API still `client` (paths `/clients`, `/admin/clients`, field `clientId`, response field `client`, audit event names `CLIENT_*`) | The original brief called it a client, and the table was too (migration `20261126090000_rename_client_to_department` renamed it). The API names stayed so callers and old audit rows are unaffected. |
-| Department filter / department of a question | `clientId` | One name everywhere: the question list URL (`?clientId=`), the API query and the request bodies. |
-| Global question | `department_id` is `null` (`clientId` in the API) | Visible to every signed-in user (subject to review status). |
+| Department | table `department` (Prisma model `Department`); the public API says `department` too (paths `/departments`, `/admin/departments`, field `departmentId`, response field `department`) | The original brief called it a *client*, and the table was too (migration `20261126090000_rename_client_to_department`). T-32 finished the rename at the API using expand-and-contract (`docs/201/T-32-expand-and-contract.md`); the old names were removed after a deprecation step. **Exception:** the append-only audit log keeps the old spelling: event types `CLIENT_*` and `USER_CLIENTS_CHANGED`, and the payload key `departmentId`. |
+| Department filter / department of a question | `departmentId` | One name everywhere: the question list URL (`?departmentId=`; an old `?departmentId=` bookmark is still read and rewritten), the API query and the request bodies. |
+| Global question | `department_id` is `null` (`departmentId` is absent in the API) | Visible to every signed-in user (subject to review status). |
 | Technology | a `tag` in the category `technology`, linked to departments through `department_tag` | "Other" is the list of technologies no department uses. |
 | Retire / archive | `archivedAt` on a tag | Retiring hides a technology; archiving a department hides the technologies only it used (`archivedByClientId`). |
 | Delete (admin) | `deletedAt` (soft delete) | Restorable from the admin pages. |
@@ -29,13 +29,16 @@ Data flow: the browser only ever talks to nginx. Cookies are therefore first-par
 
 ```
 src/config/    env parsing (Zod), fails fast on bad .env
-src/http/      app.ts (request id + pino-http + helmet + body/cookie parsing), csrf.ts (Origin check), validate.ts, errors.ts
+src/http/      app.ts (request id + pino-http + trace id + helmet + body/cookie parsing), trace.ts (traceparent parser, trace id on every log line), logging.ts (successful probes are not access-logged), listen.ts (the server, created with explicit client time limits from src/limits.ts), breaker.ts (circuit breaker) and redisStore.ts (rate-limit store: Redis with the breaker and an in-memory fallback), csrf.ts (Origin check), validate.ts, errors.ts
 src/modules/
-  auth/        routes (login rate limit), service (login/refresh/logout), tokens, cookies, password, middleware (requireAuth/requireRole)
+  auth/        routes (login rate limit), service (login/refresh/logout), tokens, cookies, password, middleware (requireAuth: a session cookie, or an API key)
   questions/   routes (per-user rate limit), service, question.repo.ts  <- ONLY file that reads the question tables
   tags/        routes (GET /tags), tags.ts (tag string parser + category:value -> ids)
-  clients/     routes (GET /clients: only the caller's grants)
+  departments/ routes (GET /departments: only the caller's grants)
+  keys/        routes + keys.ts (read-only API keys: hashed, revocable, audited; T-34)
   audit/       audit.repo.ts (write inside the caller's transaction; history read)
+src/server.ts   starts telemetry, then imports main.ts (the app); src/telemetry.ts (OpenTelemetry behind TELEMETRY=azure, off by default); src/spans.ts (custom spans: counts and flags only)
+src/policy/    index.ts: EVERY authorization rule (roles, ownership, the data behind the visibility SQL, the key allowlist); routes.ts: every route's access class (T-34)
 src/docs/      openapi.ts (OpenAPI 3.1 built from the Zod schemas), routes.ts (Swagger UI + spec)
 src/db/        prisma client (driver adapter)
 src/seed/      deterministic seed (data.ts, seed.ts, run.ts)
@@ -60,7 +63,7 @@ sequenceDiagram
   M->>M: validate query (Zod): unknown category => 400
   M->>S: search(actor, filters)
   S->>R: search(actor, filters)
-  R->>D: page query: visibility + tag EXISTS + tsquery + LIMIT/OFFSET
+  R->>D: page query: visibility + tag EXISTS + tsquery + cursor condition + LIMIT (n+1)
   R->>D: count query: same WHERE (run in parallel)
   D-->>R: rows, total
   R-->>S: items, total
@@ -83,33 +86,36 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 | POST | `/auth/logout` | revoke family, clear cookies | refresh cookie (idempotent) | 204 | |
 | GET | `/auth/me` | current user `{id,name,email,role}` | access cookie | 200 | 401 |
 | GET | `/tags` | categories with values; `?for=filter` narrows Technology to the caller's departments and drops archived | authenticated | 200 `{categories:[{slug,name,tags:[{value,label,archived,other?}]}]}` | 401 |
-| GET | `/clients` | departments the **caller** is granted, each with its active technology values | authenticated | 200 `{items:[{id,name,technologies}]}` (only granted) | 401 |
+| GET | `/departments` | departments the **caller** is granted, each with its active technology values | authenticated | 200 `{items:[{id,name,technologies}]}` (only granted) | 401 |
 | GET | `/questions` | search + filter, paginated (`mine=true` narrows to your own) | authenticated; visibility in SQL | 200 `{items,page}` | 400, 401, 429 |
 | GET | `/questions/summary` | what is waiting: the reviewer queue size and your own questions by status (drives the sidebar badges) | authenticated | 200 | 401 |
 | GET | `/notifications` | your latest 50 notifications (a decision on your question) and the unread count; the question text only while you can still see it | authenticated | 200 `{items,unreadCount}` | 401 |
 | POST | `/notifications/read` | mark some (`ids`) or all (`all: true`) read | authenticated | 204 | 400, 401 |
+| POST | `/keys` | make a read-only API key (`name`, `scopes`, `expiresInDays` 1..365, default 90). The token is in this response **once**; only its SHA-256 is stored | session only (a key cannot mint keys) | 201 `{key, token}` | 400, 401, 409 `TOO_MANY_KEYS` |
+| GET | `/keys` | your keys (never a token) | session only | 200 `{items}` | 401 |
+| DELETE | `/keys/:id` | revoke a key (your own; an admin may revoke any); idempotent | session only; someone else's id is 404 | 204 | 401, 404 |
 | GET | `/questions/:id` | one question | visibility in SQL; invisible ≡ nonexistent | 200 | 400 (bad uuid), 401, **404** |
 | GET | `/questions/:id/history` | audit events for the question | visible first, then 404 otherwise | 200 `{items}` | 401, **404** |
-| POST | `/questions` | create | role AUTHOR/ADMIN; grant if `clientId`; a department question may only use its department's technologies | 201 | 400, 401, 403 (role), 404 (unknown/ungranted client, identical), **409 duplicate** |
+| POST | `/questions` | create | role AUTHOR/ADMIN; grant if `departmentId`; a department question may only use its department's technologies | 201 (optional `Idempotency-Key`: a retry is answered, not repeated) | 400, 401, 403 (role), 404 (unknown/ungranted client, identical), **409 duplicate**, 422 (key reused) |
 | PATCH | `/questions/:id` | partial edit; send `expectedUpdatedAt` (the version you opened) to detect a concurrent edit | visible → else 404; then AUTHOR owns it or REVIEWER; else 403 | 200 | 400, 401, 403, 404, **409 `EDIT_CONFLICT`** (someone else saved first), 409 duplicate (override with `confirmNotDuplicate`) |
 
 | DELETE | `/questions/:id` | soft delete (history kept) | ADMIN (any); an AUTHOR may withdraw their own until it is approved; visibility first | 204 | 401, 403, 404 |
-| POST | `/questions/:id/review` | approve or reject with a note | REVIEWER (pending, not own) or ADMIN; visibility first | 200 `{question}` | 400, 403, 404, **409 NOT_PENDING** |
+| POST | `/questions/:id/review` | approve or reject with a note | REVIEWER (pending, not own) or ADMIN; visibility first | 200 `{question}` (optional `Idempotency-Key`) | 400, 403, 404, **409 NOT_PENDING**, 422 (key reused) |
 
-**Admin routes** (`/admin/*`; every one is ADMIN-only, enforced once for the whole router; 429 after 120/min per user, shared with `/tags` and `/clients`):
+**Admin routes** (`/admin/*`; every one is ADMIN-only, enforced once for the whole router; 429 after 120/min per user, shared with `/tags` and `/departments`):
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET / POST | `/admin/users` | list: search `q` (name or email fragment), filters `role`, `active` (`true`/`false`) and `clientId` (people granted that department), `?deleted=true`, cursor paging (`limit`, `cursor`) / create with an initial password |
+| GET / POST | `/admin/users` | list: search `q` (name or email fragment), filters `role`, `active` (`true`/`false`) and `departmentId` (people granted that department), `?deleted=true`, cursor paging (`limit`, `cursor`) / create with an initial password |
 | PATCH / DELETE | `/admin/users/:id` | edit name, email, role, active, password / soft delete (409 `LAST_ADMIN` if it would leave no active admin) |
-| POST | `/admin/users/:id/restore` | restore a deleted user, **inactive** until an admin activates them |
-| PUT | `/admin/users/:id/clients` | replace the departments a user may see |
-| GET / POST | `/admin/clients` | list (`?deleted=true`) / create a department |
-| PATCH / DELETE | `/admin/clients/:id` | edit / soft delete (archives technologies only it used) |
-| GET | `/admin/clients/:id/impact` | what a delete would hide: questions, pending, users, technologies |
-| POST | `/admin/clients/:id/restore` | restore (brings back the technologies that delete archived) |
-| GET / POST | `/admin/clients/:id/technologies` | the department's active, archived and addable technologies / add (links an existing name or creates) |
-| DELETE / POST | `/admin/clients/:id/technologies/:tagId[/restore]` | remove (unlink if shared, archive if exclusive) / restore |
+| POST | `/admin/users/:id/restore` | restore a deleted user, **inactive** until an admin activates them (409 `RESTORE_WINDOW_PASSED` after 30 days, when the account is anonymised) |
+| PUT | `/admin/users/:id/departments` | replace the departments a user may see |
+| GET / POST | `/admin/departments` | list (`?deleted=true`) / create a department |
+| PATCH / DELETE | `/admin/departments/:id` | edit / soft delete (archives technologies only it used) |
+| GET | `/admin/departments/:id/impact` | what a delete would hide: questions, pending, users, technologies |
+| POST | `/admin/departments/:id/restore` | restore (brings back the technologies that delete archived) |
+| GET / POST | `/admin/departments/:id/technologies` | the department's active, archived and addable technologies / add (links an existing name or creates) |
+| DELETE / POST | `/admin/departments/:id/technologies/:tagId[/restore]` | remove (unlink if shared, archive if exclusive) / restore |
 | PATCH | `/admin/technologies/:id` | rename (label only) |
 | GET | `/admin/technologies/other` | technologies no live department uses ("Other") |
 | POST | `/admin/technologies/:id/archive` and `/restore` | archive or restore an "Other" technology |
@@ -124,25 +130,27 @@ Base path `/api`. JSON only. All routes except `login`, `refresh`, `logout`, the
 
 **Why 403 vs 404 order on PATCH:** visibility first. A `USER`/other-author editing a *visible* question gets 403 (they know it exists, no leak). Any edit of an *invisible* question gets 404, same as a random ID.
 
-**`GET /questions` query:** `q` (≤200 chars, `websearch_to_tsquery`), `tags` (comma list of `category:value`, grouped by category server-side: OR within, AND across), `clientId` (uuid; just an extra predicate: ungranted ≡ nonexistent ≡ zero rows), `mine` (`true`: only your own), `status`, `limit` (1-50, default 20), `offset` (0-10,000; deeper than that is a 400 and the UI asks for a narrower search). Sort: `ts_rank` desc when `q` present, else `created_at` desc; tiebreak `id`. Unknown category → 400; unknown value in a known category → 400.
+**`GET /questions` query:** `q` (≤200 chars, `websearch_to_tsquery`), `tags` (comma list of `category:value`, grouped by category server-side: OR within, AND across), `departmentId` (uuid; just an extra predicate: ungranted ≡ nonexistent ≡ zero rows), `mine` (`true`: only your own), `status`, `limit` (1-50, default 20), `cursor` (the previous page's `page.nextCursor`; see below), `offset` (**deprecated**, 0-10,000, never together with `cursor`). Sort: `ts_rank` desc when `q` present, else `created_at` desc; tiebreak `id` (T-30: cursor paging, `docs/201/T-30-cursor-pagination.md`).
+
+**Cursor paging (T-30).** A cursor is the sort key of the last row on the page, base64url JSON: `[created_at, id]`, or `[rank, created_at, id]` for a keyword search. `created_at` is Postgres-formatted text to the microsecond (a JS `Date` would cut it to milliseconds) and `rank` is `ts_rank`'s float4 as text. The next page is `WHERE (sort key) < (cursor)`, which for newest-first is answered from the `(created_at, id)` index, so a page costs the same however deep it is. The server fetches `limit + 1` rows to know whether a next page exists. **The key is carried in the cursor and never looked up**, so a cursor cannot be an existence oracle for a restricted question (SEC-04). A malformed cursor, a cursor of the wrong kind for the search, or `cursor` together with `offset` is a 400. Unknown category → 400; unknown value in a known category → 400.
 
 **Response shapes**
 ```jsonc
 // 200 GET /questions
-{ "items": [{ "id", "text", "answerNotes", "client": {"id","name"}|null,
+{ "items": [{ "id", "text", "answerNotes", "department": {"id","name"}|null,
               "tags": [{"category","value"}], "author": {"id","name"},
               "createdAt", "updatedAt" }],
-  "page": { "limit": 20, "offset": 0, "total": 0 } }
+  "page": { "limit": 20, "offset": 0, "total": 0, "nextCursor": null } }
 // error (identical body for invisible and nonexistent; no requestId in body)
 { "error": { "code": "NOT_FOUND", "message": "Question not found" } }
 // 409
 { "error": { "code": "DUPLICATE_SUSPECTED", "message": "...", "matches": [{"id","text","similarity"}] } }
 ```
-`X-Request-Id` goes in a **header** so bodies are byte-identical for the SEC-04 and IMP-02 tests.
+`X-Request-Id` goes in a **header** so bodies are byte-identical for the SEC-04 and IMP-02 tests. So does `X-Trace-Id` (T-39): the correlation id, the trace id of the request's W3C `traceparent` (or a fresh one when the header is missing or invalid). It is a separate, validated label, never the request id.
 
-**`POST /questions` body:** `{ text: string 1..1000 (trimmed), answerNotes?: string ≤10000, clientId?: uuid, tags: string[] ("category:value"), confirmNotDuplicate?: boolean }`. **`PATCH`:** `text`, `answerNotes`, `tags` only, all optional, at least one required; unknown keys (including `clientId`) → 400. Duplicate check runs on create only (documented limitation; extending to edits is a one-line change).
+**`POST /questions` body:** `{ text: string 1..1000 (trimmed), answerNotes?: string ≤10000, departmentId?: uuid, tags: string[] ("category:value"), confirmNotDuplicate?: boolean }`. **`PATCH`:** `text`, `answerNotes`, `tags` only, all optional, at least one required; unknown keys (including `departmentId`) → 400. Duplicate check runs on create only (documented limitation; extending to edits is a one-line change).
 
-**`clientId` is immutable.** It can be set on `POST` only (requires a grant; an ungranted `clientId` returns the same 404 as a nonexistent client). A `PATCH` body containing `clientId` is a 400. Re-scoping would expose restricted content and its history, or strand it from its author.
+**`departmentId` is immutable.** It can be set on `POST` only (requires a grant; an ungranted `departmentId` returns the same 404 as a nonexistent client). A `PATCH` body containing `departmentId` is a 400. Re-scoping would expose restricted content and its history, or strand it from its author.
 
 ## 4. Data model
 
@@ -209,7 +217,7 @@ erDiagram
 | GIN expression index `question_search_idx` (weighted `to_tsvector` of text + notes) | keyword search |
 | GIN expression index `question_text_trgm_idx` (`gin_trgm_ops` over normalised text) | duplicate `%` / `similarity` |
 | `question (created_at DESC, id DESC)` | default sort + pagination |
-| `question (department_id)` | client filter, visibility join |
+| `question (department_id)` | department filter, visibility join |
 | `audit_event (question_id, at)` | history |
 | `refresh_token (family_id)` | family revocation |
 
@@ -223,14 +231,14 @@ erDiagram
 
 | Concern | Control |
 |---|---|
-| A01 Broken access control | Visibility in SQL (ADR-005); role checks in service; 404-not-403 for invisible; architecture-guard test; route sweep |
-| A02 Crypto / secrets | Argon2id; two independent JWT secrets from `.env`; `.env` git-ignored, `.env.example` committed; startup fails if secrets < 32 chars, if the two are equal, or if `COOKIE_SECURE=true` with the committed `dev-only` placeholders. Caveat: the login page's Demo accounts panel puts the demo password in the web bundle when `VITE_SHOW_DEMO_ACCOUNTS=true` (default in compose); local demo only |
+| A01 Broken access control | Visibility in SQL (ADR-005), whose rules are data in one policy module (`src/policy`, generated page `docs/permissions.md`); the order visible → role → state (404 / 403 / 409) is a contract; every route declares an access class and the wrong-department sweep runs over them; guard tests ban reading the caller's role anywhere else; API keys are default-deny |
+| A02 Crypto / secrets | Argon2id; two independent JWT secrets from `.env`; `.env` git-ignored, `.env.example` committed; startup fails if secrets < 32 chars, if the two are equal, or if `COOKIE_SECURE=true` with the committed `dev-only` placeholders. No default demo password (T-43): seeding with `SEED_ON_START=true` and no `SEED_PASSWORD` is refused, and only the `migrate` job is given it. Caveat: the login page's Demo accounts panel puts the demo password in the web bundle when `VITE_SHOW_DEMO_ACCOUNTS=true` (off by default in compose and in the web Dockerfile; checked on real builds); local demo only |
 | A03 Injection | Only bound parameters (`$queryRaw` tagged templates); `$queryRawUnsafe` banned by lint; Zod on every input |
 | A04 Insecure design | Threat: probing existence via search, ID, counts, errors, duplicates (IMP-01..08) |
 | A05 Misconfiguration | `helmet`, no stack traces in prod errors, `x-powered-by` off, minimal Docker images, non-root user |
 | A07 Auth failures | Short access TTL; access tokens are bound to their session, so signing out, a replayed refresh token, deactivation or deletion ends them at once; rotating refresh with reuse detection; rate limits per IP+email, per IP and per user (optionally in a shared Redis store); uniform login errors; timing-equalised unknown user |
 | A08 Integrity | Pinned deps, lockfile. CI runs `npm audit --omit=dev` and fails on critical; 4 high findings via the `prisma` CLI's transitive deps are accepted because the CLI is not in the runtime image, see `05-progress.md` |
-| A09 Logging | pino; redact `cookie`, `set-cookie`, `password`, tokens; log who/what/when for audit events. The audit table is append-only (a database trigger refuses UPDATE and DELETE), and admins can browse and export it |
+| A09 Logging | pino; redact `cookie`, `authorization`, `set-cookie`, `password`, tokens; log who/what/when for audit events. The audit table is append-only (a database trigger refuses UPDATE and DELETE), and admins can browse and export it |
 | CSRF | Strict cookies + same-origin + Origin check (ADR-006) |
 | XSS | React escapes by default; no `dangerouslySetInnerHTML`; answer notes rendered as plain text; CSP set by helmet on the API and by nginx (`security-headers.inc`) on the UI, both `default-src 'self'`-based; tokens not readable by JS |
 
@@ -258,4 +266,4 @@ Routing: `/login`, `/` (list), `/questions/new`, `/questions/:id` (detail + hist
 | migrate | none | none | one-shot job the API waits for: `prisma migrate deploy`, optional demo seed (`SEED_ON_START`), first admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. It is its own image target; the API image has **no Prisma CLI** |
 | caddy | 80, 443 | 80, 443 | optional TLS front door: `docker compose --profile tls up -d`, see `deploy/Caddyfile` (set `TRUST_PROXY=2` behind it) |
 
-`.env.example` keys: `POSTGRES_USER/PASSWORD/DB`, `POSTGRES_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT`, `DATABASE_URL` (host-side only), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ALLOWED_ORIGINS`, `COOKIE_SECURE` (default `false`: Safari drops `Secure` cookies on http://localhost), `SEED_ON_START`, `SEED_PASSWORD`, `VITE_SHOW_DEMO_ACCOUNTS`. Optional, not in `.env.example`: `DOCS_ENABLED` (default true), `RATE_LIMIT_LOGIN_PER_MIN` (5), `RATE_LIMIT_API_PER_MIN` (120), `LOG_LEVEL`, `PORT`. The Docker command catalogue is `docs/docker.md`. Also: `ADMIN_EMAIL`/`ADMIN_PASSWORD`, `METRICS_TOKEN`, `REDIS_URL`, `DB_STATEMENT_TIMEOUT_MS`, `TRUST_PROXY`, `SITE_ADDRESS`. Backups: `scripts/backup.sh` and `scripts/restore.sh` (see `docs/docker.md`).
+`.env.example` keys: `POSTGRES_USER/PASSWORD/DB`, `POSTGRES_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT`, `DATABASE_URL` (host-side only), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ALLOWED_ORIGINS`, `COOKIE_SECURE` (default `false`: Safari drops `Secure` cookies on http://localhost), `SEED_ON_START`, `SEED_PASSWORD`, `VITE_SHOW_DEMO_ACCOUNTS`. Optional, not in `.env.example`: `DOCS_ENABLED` (default true), `RATE_LIMIT_LOGIN_PER_MIN` (5), `RATE_LIMIT_API_PER_MIN` (120), `LOG_LEVEL`, `PORT`. The Docker command catalogue is `docs/docker.md`. Also: `ADMIN_EMAIL`/`ADMIN_PASSWORD`, `METRICS_TOKEN`, `REDIS_URL`, `DB_STATEMENT_TIMEOUT_MS`, `DB_CONNECT_TIMEOUT_MS`, `TRUST_PROXY`, `SITE_ADDRESS`. Backups: `scripts/backup.sh` and `scripts/restore.sh` (see `docs/docker.md`).

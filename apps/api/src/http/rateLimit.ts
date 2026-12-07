@@ -14,11 +14,20 @@ export const restartLimiterNumbering = () => {
   seq = 0;
 };
 
-/** express-rate-limit with the shared store when there is one. If the store is down, requests pass (fail open). */
-export const limiter = (opts: Partial<Options>) =>
-  rateLimit(
-    makeStore ? { ...opts, store: makeStore(`rl:${seq++}:`), passOnStoreError: true } : opts,
+/**
+ * express-rate-limit with the shared store when there is one. The shared store carries its own circuit breaker and in-memory
+ * fallback (redisStore.ts), so a Redis outage neither slows a request nor removes the limit; `passOnStoreError` is the last resort
+ * for anything that still escapes it.
+ *
+ * `{ shared: false }` keeps the counters in this process's memory whatever the store is: for limiters that must keep working when
+ * Redis does not (the probes). It still takes its number, so the limiters created after it keep theirs when it is added or removed.
+ */
+export const limiter = (opts: Partial<Options>, { shared = true }: { shared?: boolean } = {}) => {
+  const prefix = `rl:${seq++}:`;
+  return rateLimit(
+    makeStore && shared ? { ...opts, store: makeStore(prefix), passOnStoreError: true } : opts,
   );
+};
 
 // Rate-limit headers are off on purpose: a decrementing `RateLimit-Remaining` would make a hidden search
 // result and a genuinely empty one look different (SEC-04).
@@ -37,8 +46,15 @@ export const perUserLimit = (limit: number, message = 'Too many requests, slow d
   limiter({ ...options(limit, message), keyGenerator: (req) => req.user!.id });
 
 /** Per client address, for endpoints where nobody is signed in yet. */
-export const perIpLimit = (limit: number, message = 'Too many requests, slow down') =>
-  limiter({ ...options(limit, message), keyGenerator: (req) => ipKeyGenerator(req.ip ?? '') });
+export const perIpLimit = (
+  limit: number,
+  message = 'Too many requests, slow down',
+  opts: { shared?: boolean } = {},
+) =>
+  limiter(
+    { ...options(limit, message), keyGenerator: (req) => ipKeyGenerator(req.ip ?? '') },
+    opts,
+  );
 
 /** A custom key and window, for things like "5 wrong codes per step-up token". */
 export const perKeyLimit = (

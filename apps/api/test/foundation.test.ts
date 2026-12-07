@@ -60,8 +60,9 @@ describe('app foundation', () => {
 
   it('never logs cookie or authorization header values', async () => {
     const { app, lines } = build();
+    // A route that is logged (a successful health probe is deliberately not: see logging.test.ts).
     await request(app)
-      .get('/api/health')
+      .get('/api/auth/me')
       .set('Cookie', 'access_token=SECRET-COOKIE-VALUE')
       .set('Authorization', 'Bearer SECRET-BEARER');
     const out = lines.join('');

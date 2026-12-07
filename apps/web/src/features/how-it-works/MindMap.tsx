@@ -1,7 +1,7 @@
 // A mind map drawn as SVG on wide screens and shown as a nested outline everywhere else.
 // The outline is also the accessible version: the drawing is hidden from assistive technology.
 
-/** "restricted" is the amber used for client-restricted things; "danger" marks a refusal. */
+/** "restricted" is the amber used for department-restricted things; "danger" marks a refusal. */
 export type Tone = 'plain' | 'restricted' | 'danger';
 
 export interface MindLeaf {

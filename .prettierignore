@@ -4,3 +4,4 @@ coverage
 package-lock.json
 docs
 apps/web/security-headers.inc
+apps/api/test/policy.matrix.expected.ts

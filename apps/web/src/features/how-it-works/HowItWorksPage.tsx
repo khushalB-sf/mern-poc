@@ -5,7 +5,13 @@ import { Icon } from '../../shared/ui/Icon';
 import { Page, PageHeader } from '../../shared/ui/Page';
 import { DEMO_ACCOUNTS, DEMO_CLIENTS } from '../auth/demoAccounts';
 import { ClientBadge } from '../questions/components/chips';
-import { ApproachPanel, DecisionsPanel, PathPanel, SecurityPanel } from './EngineeringPanels';
+import {
+  ApproachPanel,
+  DecisionsPanel,
+  Path201Panel,
+  PathPanel,
+  SecurityPanel,
+} from './EngineeringPanels';
 import { FeatureWalkthrough } from './FeatureWalkthrough';
 import { ErDiagram, RELATIONSHIPS } from './ErDiagram';
 import { JourneyDiagram, StartPanel } from './StartHere';
@@ -50,7 +56,12 @@ function Detail({ children }: Readonly<{ children: ReactNode }>) {
 function RolesPanel() {
   return (
     <Detail>
-      <div className="overflow-x-auto rounded-md border border-line bg-surface">
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label="What each role can do"
+        className="overflow-x-auto rounded-md border border-line bg-surface"
+      >
         <table className="w-full text-left text-sm">
           <caption className="sr-only">What each role can do</caption>
           <thead>
@@ -92,9 +103,14 @@ function RolesPanel() {
 function GrantsPanel() {
   return (
     <Detail>
-      <div className="overflow-x-auto rounded-md border border-line bg-surface">
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label="Demo accounts, their role and department grants"
+        className="overflow-x-auto rounded-md border border-line bg-surface"
+      >
         <table className="w-full text-left text-sm">
-          <caption className="sr-only">Demo accounts, their role and client grants</caption>
+          <caption className="sr-only">Demo accounts, their role and department grants</caption>
           <thead>
             <tr className="border-b border-line text-ink-soft">
               <th scope="col" className={th}>
@@ -153,7 +169,12 @@ function FlowPanel() {
 
       <div>
         <h3 className="font-semibold">What each answer means</h3>
-        <div className="mt-2 overflow-x-auto rounded-md border border-line bg-surface">
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label="Response statuses and where they come from"
+          className="mt-2 overflow-x-auto rounded-md border border-line bg-surface"
+        >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Response statuses and where they come from</caption>
             <thead>
@@ -190,7 +211,12 @@ function FlowPanel() {
 
       <div>
         <h3 className="font-semibold">Four requests, traced</h3>
-        <div className="mt-2 overflow-x-auto rounded-md border border-line bg-surface">
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label="Example requests and where each one stops"
+          className="mt-2 overflow-x-auto rounded-md border border-line bg-surface"
+        >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Example requests and where each one stops</caption>
             <thead>
@@ -428,6 +454,13 @@ const ALL_TABS: {
     Body: PathPanel,
   },
   {
+    id: 'path201',
+    label: '201 path',
+    title: 'The app through the Full Stack 201 path',
+    lead: 'The 43 modules of the React to Full Stack 201 path, each with an honest status: how much of it this app already does, which files show it, and what is still missing.',
+    Body: Path201Panel,
+  },
+  {
     id: 'roles',
     label: 'Roles',
     title: 'Roles: what you can do',
@@ -516,7 +549,7 @@ const ALL_TABS: {
 
 // Reading order for a newcomer: orient, learn the one rule, see how a request runs, then why it is built this way.
 const GROUPS = [
-  { title: '1 · Get oriented', ids: ['start', 'features', 'path'] },
+  { title: '1 · Get oriented', ids: ['start', 'features', 'path', 'path201'] },
   { title: '2 · The core rule', ids: ['roles', 'grants', 'decision', 'flow'] },
   { title: '3 · Under the hood', ids: ['session', 'pipeline', 'operations', 'database'] },
   { title: '4 · Why it is built this way', ids: ['approach', 'decisions', 'security'] },

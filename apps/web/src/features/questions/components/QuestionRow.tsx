@@ -14,11 +14,11 @@ export function QuestionRow({
 }) {
   return (
     // The whole card is clickable through the title link's stretched ::after. The amber edge marks
-    // client-restricted rows. Answer notes sit above the stretched link so they stay usable.
+    // department-restricted rows. Answer notes sit above the stretched link so they stay usable.
     <li
       className={cx(
         'group relative rounded-xl border border-l-4 border-line bg-surface p-5 shadow-sm transition-[border-color,box-shadow] hover:border-control hover:shadow-md',
-        q.client && 'border-l-restricted-edge',
+        q.department && 'border-l-restricted-edge',
       )}
     >
       <article>
@@ -32,7 +32,7 @@ export function QuestionRow({
         </h2>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <StatusBadge status={q.status} />
-          {q.client && <ClientBadge name={q.client.name} />}
+          {q.department && <ClientBadge name={q.department.name} />}
           {q.tags.map((t) => (
             <TagChip
               key={`${t.category}:${t.value}`}

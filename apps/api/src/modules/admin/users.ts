@@ -6,6 +6,7 @@ import type { Db, Queryable } from '../../db/prisma.js';
 import { AppError, badRequest, forbidden, notFound } from '../../http/errors.js';
 import { encodeCursor } from '../../http/cursor.js';
 import { recordAudit } from '../audit/audit.repo.js';
+import { revokeKeysOf } from '../keys/keys.js';
 import { hashPassword } from '../auth/password.js';
 import type { AuthUser } from '../../types/express.js';
 import { isUnique } from './unique.js';
@@ -25,14 +26,19 @@ const userSelect = {
 
 type UserRow = Prisma.AppUserGetPayload<{ select: typeof userSelect }>;
 
-const toAdminUser = (u: UserRow) => ({
-  id: u.id,
-  email: u.email,
-  name: u.name,
-  role: u.role,
-  active: u.active,
-  clients: u.grants.map((g) => g.department).sort((a, b) => a.name.localeCompare(b.name)),
-});
+const toAdminUser = (u: UserRow) => {
+  const departments = u.grants
+    .map((g) => g.department)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    role: u.role,
+    active: u.active,
+    departments,
+  };
+};
 
 const emailTaken = () =>
   new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
@@ -56,7 +62,7 @@ export interface UserListQuery {
   role?: Role | undefined;
   active?: boolean | undefined;
   /** Only people granted this department. */
-  clientId?: string | undefined;
+  departmentId?: string | undefined;
   limit: number;
   cursor?: [string, string] | undefined;
 }
@@ -71,7 +77,7 @@ export async function listUsers(db: Db, f: UserListQuery = { limit: 50 }) {
       deletedAt: f.deleted ? { not: null } : null,
       ...(f.role && { role: f.role }),
       ...(f.active !== undefined && { active: f.active }),
-      ...(f.clientId && { grants: { some: { departmentId: f.clientId } } }),
+      ...(f.departmentId && { grants: { some: { departmentId: f.departmentId } } }),
       ...(f.q && {
         OR: [
           { name: { contains: escapeLike(f.q), mode: 'insensitive' as const } },
@@ -103,17 +109,17 @@ export interface NewUser {
   name: string;
   password: string;
   role: Role;
-  clientIds: string[];
+  departmentIds: string[];
 }
 
 export async function createUser(db: Db, log: Logger, actor: AuthUser, input: NewUser) {
-  const clientIds = [...new Set(input.clientIds)];
+  const departmentIds = [...new Set(input.departmentIds)];
   const passwordHash = await hashPassword(input.password); // before the transaction: it is slow by design
   try {
     return await db.$transaction(async (tx) => {
       if (
-        (await tx.department.count({ where: { id: { in: clientIds }, deletedAt: null } })) !==
-        clientIds.length
+        (await tx.department.count({ where: { id: { in: departmentIds }, deletedAt: null } })) !==
+        departmentIds.length
       ) {
         throw badRequest('Unknown department');
       }
@@ -123,14 +129,16 @@ export async function createUser(db: Db, log: Logger, actor: AuthUser, input: Ne
           name: input.name,
           role: input.role,
           passwordHash,
-          grants: { create: clientIds.map((departmentId) => ({ departmentId })) },
+          grants: { create: departmentIds.map((departmentId) => ({ departmentId })) },
         },
         select: { id: true },
       });
       await recordAudit(tx, log, {
         type: 'USER_CREATED',
         actorId: actor.id,
-        payload: { userId: created.id, email: input.email, role: input.role, clientIds },
+        // Audit keys keep the old spelling (T-32 decision 4): the log is append-only. No email: the trail can never forget it,
+        // and the user row (where it can be anonymised) is found by `userId` (docs/data-classification.md).
+        payload: { userId: created.id, role: input.role, clientIds: departmentIds },
       });
       return loadUser(tx, created.id);
     });
@@ -188,12 +196,12 @@ export async function updateUser(
       if (stopsBeingAdmin) await assertAnotherAdminRemains(tx, id);
 
       const data: Prisma.AppUserUpdateInput = {};
-      const changed: Record<string, { from: InputJsonValue | null; to: InputJsonValue | null }> =
-        {};
+      const changed: Record<string, InputJsonValue> = {};
       const set = <K extends 'name' | 'email' | 'active'>(k: K, v: UserPatch[K]) => {
         if (v !== undefined && v !== current[k]) {
           data[k] = v;
-          changed[k] = { from: current[k], to: v };
+          // A name or an email is personal data and the trail never forgets: record that it changed, not what it was.
+          changed[k] = k === 'active' ? { from: current[k], to: v } : 'changed';
         }
       };
       set('name', patch.name);
@@ -219,7 +227,10 @@ export async function updateUser(
           payload: { userId: id, changes: changed, passwordReset: Boolean(passwordHash) },
         });
       }
-      if (passwordHash || patch.active === false) await signOutEverywhere(tx, id);
+      if (passwordHash || patch.active === false) {
+        await signOutEverywhere(tx, id);
+        await revokeKeysOf(tx, log, actor.id, id, 'sessions ended (deactivated or password reset)');
+      }
       return loadUser(tx, id);
     });
   } catch (e) {
@@ -228,19 +239,55 @@ export async function updateUser(
   }
 }
 
+/** How long a deleted account can be restored. After this its personal data is anonymised (docs/data-classification.md). */
+export const USER_RESTORE_WINDOW_DAYS = 30;
+const restoreCutoff = (now = Date.now()) =>
+  new Date(now - USER_RESTORE_WINDOW_DAYS * 24 * 3600 * 1000);
+
+/**
+ * Anonymises, in place, every user deleted more than USER_RESTORE_WINDOW_DAYS ago: the email and name stop being personal data and
+ * the password can no longer be verified. The row stays, because questions and audit events point at it (`ON DELETE RESTRICT`), and
+ * the audit viewer reads the actor's name from this row, so the trail follows. Returns how many accounts it changed.
+ *
+ * Safe to run twice and from two processes (T-45 is about that timer running once per replica): a row already anonymised is not
+ * selected again, and `SKIP LOCKED` makes a second run leave alone the rows the first one holds instead of waiting or deadlocking.
+ */
+export async function anonymiseDeletedUsers(db: Db, now = Date.now()): Promise<number> {
+  return db.$executeRaw`
+    WITH victims AS (
+      SELECT id FROM app_user
+       WHERE deleted_at < ${restoreCutoff(now)} AND email NOT LIKE '%@anonymised.invalid'
+       ORDER BY id FOR UPDATE SKIP LOCKED)
+    UPDATE app_user u
+       SET email = 'deleted-' || u.id::text || '@anonymised.invalid', name = 'Deleted user', password_hash = '!anonymised'
+      FROM victims v WHERE u.id = v.id`;
+}
+
 /**
  * Undoes deleteUser. The account comes back switched off: the sessions it had were already signed out,
  * and letting someone in again is a decision an admin makes explicitly (edit, set active).
  */
 export async function restoreUser(db: Db, log: Logger, actor: AuthUser, id: string) {
   return db.$transaction(async (tx) => {
+    // Row lock first: two restores of one user are one restore and one 404, not two audit rows (T-33).
+    const deleted = await tx.$queryRaw<{ id: string; deleted_at: Date }[]>`
+      SELECT id, deleted_at FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
+    if (deleted.length === 0) throw notFound('Deleted user not found');
+    // Decided by time, not by "has the job run yet", so this does not wait for the six-hourly timer (the same idea as T-42's expired keys).
+    if (deleted[0]!.deleted_at < restoreCutoff()) {
+      throw new AppError(
+        409,
+        'RESTORE_WINDOW_PASSED',
+        `This account was deleted more than ${USER_RESTORE_WINDOW_DAYS} days ago and has been anonymised`,
+      );
+    }
     const current = await tx.appUser.findFirst({ where: { id, deletedAt: { not: null } } });
     if (!current) throw notFound('Deleted user not found');
     await tx.appUser.update({ where: { id }, data: { deletedAt: null, active: false } });
     await recordAudit(tx, log, {
       type: 'USER_RESTORED',
       actorId: actor.id,
-      payload: { userId: id, email: current.email, role: current.role },
+      payload: { userId: id, role: current.role },
     });
     return loadUser(tx, id);
   });
@@ -255,24 +302,30 @@ export async function deleteUser(db: Db, log: Logger, actor: AuthUser, id: strin
     if (current.role === 'ADMIN' && current.active) await assertAnotherAdminRemains(tx, id);
     await tx.appUser.update({ where: { id }, data: { deletedAt: new Date(), active: false } });
     await signOutEverywhere(tx, id);
+    await revokeKeysOf(tx, log, actor.id, id, 'user deleted');
     await recordAudit(tx, log, {
       type: 'USER_DELETED',
       actorId: actor.id,
-      payload: { userId: id, email: current.email, role: current.role },
+      payload: { userId: id, role: current.role },
     });
   });
 }
 
-/** Replaces the user's department (formerly `client`) grants with exactly `clientIds`. */
+/** Replaces the user's department (formerly `client`) grants with exactly `departmentIds`. */
 export async function setUserDepartments(
   db: Db,
   log: Logger,
   actor: AuthUser,
   id: string,
-  clientIds: string[],
+  departmentIds: string[],
 ) {
-  const wanted = [...new Set(clientIds)];
+  const wanted = [...new Set(departmentIds)];
   return db.$transaction(async (tx) => {
+    // Lock the user row first. Without it this runs alongside deleteUser (the foreign-key check on a new grant does not
+    // wait for a delete), and grants could be saved for a user who was deleted a moment earlier (T-33).
+    const live = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    if (live.length === 0) throw notFound('User not found');
     const user = await tx.appUser.findFirst({
       where: { id, deletedAt: null },
       select: {
