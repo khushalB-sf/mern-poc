@@ -21,6 +21,18 @@ for name in api migrate web; do
 done
 for name in api migrate web; do
   docker tag "qb-$name:scan" "$repo/$name:$tag"
-  digest=$(docker push "$repo/$name:$tag" | tee /dev/stderr | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' | tail -1)
+  # The push's own exit status decides, never a pipeline that ends in sed: on the first real run the registry answered "denied" for two
+  # images, the pipe hid it, and the job went green with an empty digest in the summary.
+  if ! out=$(docker push "$repo/$name:$tag" 2>&1); then
+    printf '%s\n' "$out" >&2
+    echo "Pushing $repo/$name:$tag failed (output above). Not published: $name and any image after it." >&2
+    exit 1
+  fi
+  printf '%s\n' "$out" >&2
+  digest=$(printf '%s\n' "$out" | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' | tail -1)
+  if [ -z "$digest" ]; then
+    echo "Pushed $repo/$name:$tag but the registry reported no digest, so there is nothing to deploy by. Failing." >&2
+    exit 1
+  fi
   echo "| $name | \`$repo/$name:$tag\` | \`$digest\` |"
 done
