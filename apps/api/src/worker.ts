@@ -23,11 +23,15 @@ const notifications = config.REDIS_URL
   ? startNotificationWorker(config.REDIS_URL, db, logger)
   : undefined;
 logger.info({ notificationQueue: Boolean(notifications) }, 'worker started');
+// This process has no server, and the maintenance timer is unref()'d (so tests can end). Without Redis nothing else is left, so the
+// process exited 0 about 10 s after start, when the idle database connections closed (found in T-46; jobs.process.test.ts).
+const keepAlive = setInterval(() => undefined, 60_000);
 
 let shuttingDown = false;
 function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(keepAlive);
   logger.info({ signal }, 'worker shutting down');
   setTimeout(() => process.exit(1), 10_000).unref(); // hard stop, as in main.ts
   // Wait for a run in progress (a purge is cut off by nothing), then close the database.

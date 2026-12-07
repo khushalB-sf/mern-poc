@@ -9,9 +9,10 @@ const worker = /^ {2}worker:\n([\s\S]*?)(?=^ {2}\S)/m.exec(compose)?.[1] ?? '';
 
 describe('compose: the worker service', () => {
   it('is found (so the checks below are not vacuous)', () => {
-    expect(worker).toContain('dockerfile: apps/api/Dockerfile');
+    expect(worker).toContain('image:');
   });
-  it('builds the API image (no fourth image to scan) and no stage of its own', () => {
+  it('is the API image (no fourth image to scan) and builds nothing itself: two builds of one image name collide (T-46)', () => {
+    expect(worker).not.toMatch(/^ {4}build:/m);
     expect(worker).not.toMatch(/target:/);
   });
   it("starts the worker entry with `entrypoint`, because `command` would only append to the image's ENTRYPOINT", () => {

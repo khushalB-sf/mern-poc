@@ -73,6 +73,12 @@ What that means for you:
 3. Tell Prisma what you did: `prisma migrate resolve --rolled-back <migration_name>` if you undid it (then fix the file and deploy again), or `--applied <migration_name>` if you completed it by hand.
 4. Deploy again. Never edit a migration that has already run on a real database: add a new one.
 
+## Migrations in the pipeline (T-46)
+
+A deploy has two stages, in this order (`deploy/deploy.sh <tag> migrate`, then `rollout`): the `migrate` image **of the new tag** runs against the target database, and only if it exits 0 are the new `api`, `worker` and `web` started. If it fails the old version is untouched and keeps serving **(checked)**: a deploy of a version whose last migration is `SELECT 1/0` exited 1, left the release log unchanged and left the previous `api`, `worker` and `web` running and healthy, and the migration row was *not finished, not rolled back* exactly as in the section above. The next deploy then stops at the same place until the migration is resolved by hand as described there; the pipeline does not try to resolve it.
+
+What makes "schema first" safe is the rule at the top of this page: the migration only adds, so the version that is running now keeps working on the new schema. A migration that breaks the old version (a dropped or renamed column it reads) must be split into expand and contract and shipped in two deploys; the pipeline cannot tell the difference. See `docs/runbook-rollback.md` for what a rollback does to the database.
+
 ## Checking a migration against data before you merge (checked)
 
 An empty database proves little. `ALTER TABLE … ADD COLUMN … NOT NULL` succeeds on an empty table and fails on a table with one row: **(checked)** both outcomes were run, on the same statement.

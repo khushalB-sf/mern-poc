@@ -544,4 +544,46 @@ export const TASKS_201: Task201[] = [
     pr: { number: 13, url: `${REPO}/pull/13` },
     record: 'docs/201/T-45-background-and-scheduled-work.md',
   },
+  {
+    ticket: 'UNT-T56806',
+    id: 'T-46',
+    title:
+      'Docker and CI/CD: publish what was scanned, migrate first, promote a tag, roll back (201 2.10, 2.11)',
+    modules: ['2.10', '2.11'],
+    did: [
+      'Pinned every base image by multi-arch digest, gave the web image its own health check, and named and labelled every image with the commit it came from.',
+      'On a push to main, the images the scan job scanned are saved, loaded and pushed to GHCR tagged with the commit. A script refuses to push unless each image is the scanned one.',
+      'A deploy script runs the migrate image of the new tag first and stops the rollout if it fails, then rolls out with --wait so a service that exits fails the deploy.',
+      'A deploy workflow promotes a published tag: staging behind a switch, production by hand under a required-reviewer environment. A rollback runbook says the database is not rolled back and when that is safe.',
+    ],
+    decisions: [
+      {
+        choice: 'Push the scanned bytes, not a second build of the same commit.',
+        why: 'Two builds of one commit are not guaranteed to match, so "we shipped what we scanned" would be an assumption. The images travel as an artifact and an image-id check runs before the first push.',
+      },
+      {
+        choice: 'Tag with the commit, never latest.',
+        why: 'A commit names one build for ever. A moving tag cannot be audited or rolled back to.',
+      },
+      {
+        choice: 'Roll back by deploying an earlier tag, and never roll the database back.',
+        why: 'A down-migration can delete rows the new version wrote. A rollback is safe only while the old version works on the new schema, which is the expand-and-contract rule.',
+      },
+      {
+        choice: 'Build the deploy to a seam, not to a platform.',
+        why: 'The repository has no server. Compose over SSH is the smallest thing that matches how it already runs; a different target changes one script and one step.',
+      },
+    ],
+    before: [
+      'The three images existed only inside a CI run, so nothing could be deployed and nobody could say what was running.',
+      'Migrations ran before the API on one machine, but no pipeline said that a failed migration must stop a rollout.',
+      'The T-45 worker exited on its own in the default stack and nothing noticed.',
+    ],
+    after: [
+      'A published, scanned, commit-tagged image; a migrate stage that can stop a deploy; a promotion path with an approval; a rollback that was drilled.',
+      'Not run on GitHub: the publish and deploy workflows and the approval prompt. No real deployment target exists yet (T-47).',
+    ],
+    record: 'docs/201/T-46-docker-and-ci-cd.md',
+    pr: { number: 14, url: `${REPO}/pull/14` },
+  },
 ];

@@ -1,5 +1,8 @@
 # Build context is the repo root (npm workspaces share one lockfile): see compose.yaml.
-FROM node:22-bookworm-slim AS build
+# Base images are pinned by digest (T-46): a tag moves, a digest does not, so two builds of one commit start from the same bytes.
+# The digest is the multi-arch index's (docker buildx imagetools inspect <tag>), so amd64 CI and an arm64 Mac both resolve it.
+# Dependabot (docker ecosystem) keeps the `tag@sha256` form current. Never paste a per-platform digest here.
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json apps/api/
@@ -23,9 +26,12 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 RUN chown -R node:node /app/node_modules/@prisma /app/node_modules/prisma
 WORKDIR /app/apps/api
 USER node
+# Which commit this image came from (T-46). Last, so a new commit does not invalidate any layer above it.
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.revision=$GIT_SHA
 ENTRYPOINT ["./docker-migrate.sh"]
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 ENV NODE_ENV=production
 # The client library may still look for libssl.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
@@ -44,4 +50,8 @@ RUN chown -R node:node /app
 USER node
 WORKDIR /app/apps/api
 EXPOSE 4000
+# No HEALTHCHECK here on purpose: the `worker` service runs this same image with no HTTP server and would be unhealthy forever.
+# The API's check is in compose.yaml, where it belongs to the service.
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.revision=$GIT_SHA
 ENTRYPOINT ["node", "dist/server.js"]
