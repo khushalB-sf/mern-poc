@@ -45,7 +45,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@opentelemetry/context-async-hooks": "2.12.1",
+    "@opentelemetry/context-async-hooks": "3.1.2",
     "@opentelemetry/sdk-trace-base": "2.12.1",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
