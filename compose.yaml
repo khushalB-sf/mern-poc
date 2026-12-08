@@ -81,6 +81,16 @@ services:
       TELEMETRY: ${TELEMETRY:-off}
       APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
       TELEMETRY_TRACES_PER_SECOND: ${TELEMETRY_TRACES_PER_SECOND:-5}
+      # Outgoing mail (T-54). Blank SMTP_HOST = no mail, and self-registration is off. With it, MAIL_FROM and APP_BASE_URL (the address of the web
+      # app, for the links in emails) are required. Local: `docker compose --profile mail up -d` and SMTP_HOST=mailpit, SMTP_PORT=1025;
+      # read the mails at http://localhost:8025.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_BASE_URL: ${APP_BASE_URL:-}
     # `docker stop` sends SIGTERM and, after this long, SIGKILL. The API drains in-flight requests and forces its own exit after 10 s
     # (apps/api/src/main.ts); Docker's default grace is also 10 s, so the two would coincide and the API's logged, exit-code-1 stop
     # could never be the one that happens. Longer here than there (T-41; not run: Docker was not answering on the machine that wrote it).
@@ -121,6 +131,14 @@ services:
       DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-2000}
       # With a Redis the worker also consumes the notification queue; blank = no queue (notifications are inserted inside the review).
       REDIS_URL: ${REDIS_URL:-}
+      # The worker sends the queued mails, so it needs the same mail settings as the api.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_BASE_URL: ${APP_BASE_URL:-}
     stop_grace_period: 15s
 
   # Optional Redis for the notification queue (T-45): `REDIS_URL=redis://redis:6379 docker compose --profile queue up -d`.
@@ -135,6 +153,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Optional local mail catcher (T-54): `docker compose --profile mail up -d`. Accepts any mail on 1025 and shows it at :8025; nothing is delivered.
+  mailpit:
+    profiles: ['mail']
+    image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+    ports:
+      - '127.0.0.1:8025:8025'
 
   web:
     build:

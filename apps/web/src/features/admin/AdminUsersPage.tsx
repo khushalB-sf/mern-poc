@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useDebouncedValue } from '../../shared/hooks/useDebouncedValue';
 import { plural } from '../../shared/lib/format';
 import { ApiError } from '../../shared/api/client';
-import type { AdminUser, Role } from '../../shared/api/types';
+import type { AdminUser, Role, UserStatus } from '../../shared/api/types';
 import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle';
 import { ROLE_LABEL } from '../../shared/lib/format';
 import { Button } from '../../shared/ui/Button';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { Dialog } from '../../shared/ui/Dialog';
+import { TextAreaField } from '../../shared/ui/Field';
 import { EmptyState, ErrorState, PageSpinner } from '../../shared/ui/states';
 import { useToast } from '../../shared/ui/Toast';
 import { useMe } from '../auth/hooks';
@@ -28,14 +31,48 @@ import { NO_USER_FILTERS, type UserFilters } from './api';
 import {
   useAdminDepartments,
   useAdminUsers,
+  useApproveUser,
   useChangeRole,
   useDeleteUser,
   useDeletedUsers,
+  useRejectUser,
   useRestoreUser,
+  useUpdateUser,
 } from './hooks';
 import { UserDialog } from './UserDialog';
 
 const ROLES = Object.keys(ROLE_LABEL) as Role[];
+
+const STATUS_LABEL: Record<UserStatus, string> = {
+  PENDING_VERIFICATION: 'Awaiting email confirmation',
+  PENDING_APPROVAL: 'Waiting for approval',
+  ACTIVE: 'Active',
+  DISABLED: 'Disabled',
+  REJECTED: 'Rejected',
+};
+const STATUS_TONE: Record<UserStatus, 'ok' | 'muted' | 'danger'> = {
+  PENDING_VERIFICATION: 'muted',
+  PENDING_APPROVAL: 'muted',
+  ACTIVE: 'ok',
+  DISABLED: 'danger',
+  REJECTED: 'danger',
+};
+/** The tabs above the list: the registrations first, since that is what an admin comes here to act on. */
+const TABS: { status: UserStatus | ''; label: string }[] = [
+  { status: 'PENDING_APPROVAL', label: 'Waiting for approval' },
+  { status: 'ACTIVE', label: 'Active' },
+  { status: 'DISABLED', label: 'Disabled' },
+  { status: 'REJECTED', label: 'Rejected' },
+  { status: 'PENDING_VERIFICATION', label: 'Awaiting email' },
+  { status: '', label: 'All' },
+];
+/** A server that predates `status` (or a test double) still says whether the account is active. */
+const statusOf = (u: AdminUser): UserStatus => u.status ?? (u.active ? 'ACTIVE' : 'DISABLED');
+
+const STATUSES = Object.keys(STATUS_LABEL) as UserStatus[];
+/** `?status=` from a link (the nav badge, the email to admins); anything that is not a status is ignored. */
+const statusFromUrl = (v: string | null): UserStatus | '' => STATUSES.find((s) => s === v) ?? '';
+
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
 function DeletedUsers() {
@@ -113,7 +150,13 @@ export function AdminUsersPage() {
   useDocumentTitle('Users');
   const { data: me } = useMe();
   const [typed, setTyped] = useState('');
-  const [filters, setFilters] = useState<UserFilters>(NO_USER_FILTERS);
+  const [params] = useSearchParams();
+  const urlStatus = statusFromUrl(params.get('status'));
+  const [filters, setFilters] = useState<UserFilters>({ ...NO_USER_FILTERS, status: urlStatus });
+  // Following a link to this page while already on it (the badge, then the email) changes the URL, not the page.
+  useEffect(() => {
+    setFilters((f) => (f.status === urlStatus ? f : { ...f, status: urlStatus }));
+  }, [urlStatus]);
   // The list follows the box as you type, after a short pause.
   const q = useDebouncedValue(typed.trim(), 300);
   const applied = { ...filters, q };
@@ -123,11 +166,17 @@ export function AdminUsersPage() {
   const changeRole = useChangeRole();
   const toast = useToast();
   const remove = useDeleteUser();
+  const approve = useApproveUser();
+  const reject = useRejectUser();
+  const update = useUpdateUser();
+  const [rejecting, setRejecting] = useState<AdminUser | null>(null);
+  const [reason, setReason] = useState('');
+  const [disabling, setDisabling] = useState<AdminUser | null>(null);
   // undefined = closed, null = add a user, a user = edit that user.
   const [editing, setEditing] = useState<AdminUser | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<AdminUser | null>(null);
   const filtered =
-    q !== '' || filters.role !== '' || filters.active !== '' || filters.departmentId !== '';
+    q !== '' || filters.role !== '' || filters.status !== '' || filters.departmentId !== '';
   const clear = () => {
     setTyped('');
     setFilters(NO_USER_FILTERS);
@@ -142,6 +191,20 @@ export function AdminUsersPage() {
       },
     );
 
+  const onApprove = (u: AdminUser) =>
+    approve.mutate(u.id, {
+      onSuccess: () => toast(`Approved ${u.name}. They have been emailed.`),
+      onError: (e) => toast(message(e), 'error'),
+    });
+  const onEnable = (u: AdminUser) =>
+    update.mutate(
+      { id: u.id, patch: { active: true } },
+      {
+        onSuccess: () => toast(`${u.name} can sign in again`),
+        onError: (e) => toast(message(e), 'error'),
+      },
+    );
+
   return (
     <Page>
       <PageHeader
@@ -149,6 +212,20 @@ export function AdminUsersPage() {
         description="Add people, change what each can do and which departments they can see, or remove them."
         actions={<AddButton onClick={() => setEditing(null)}>Add user</AddButton>}
       />
+
+      <div role="group" aria-label="Show users by status" className="mb-3 flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <Button
+            key={t.status || 'all'}
+            size="sm"
+            variant={filters.status === t.status ? 'primary' : 'ghost'}
+            aria-pressed={filters.status === t.status}
+            onClick={() => setFilters({ ...filters, status: t.status })}
+          >
+            {t.label}
+          </Button>
+        ))}
+      </div>
 
       <Toolbar
         summary={
@@ -176,12 +253,15 @@ export function AdminUsersPage() {
         </FilterSelect>
         <FilterSelect
           label="Status"
-          value={filters.active}
-          onChange={(v) => setFilters({ ...filters, active: v as UserFilters['active'] })}
+          value={filters.status}
+          onChange={(v) => setFilters({ ...filters, status: v as UserFilters['status'] })}
         >
           <option value="">Any status</option>
-          <option value="true">Active</option>
-          <option value="false">Deactivated</option>
+          {TABS.filter((t) => t.status !== '').map((t) => (
+            <option key={t.status} value={t.status}>
+              {STATUS_LABEL[t.status as UserStatus]}
+            </option>
+          ))}
         </FilterSelect>
         <FilterSelect
           label="Department"
@@ -258,14 +338,52 @@ export function AdminUsersPage() {
                   )}
                 </td>
                 <td className={CELL}>
-                  {u.active ? (
-                    <StatusBadge tone="ok">Active</StatusBadge>
-                  ) : (
-                    <StatusBadge tone="danger">Deactivated</StatusBadge>
-                  )}
+                  <StatusBadge tone={STATUS_TONE[statusOf(u)]}>
+                    {STATUS_LABEL[statusOf(u)]}
+                  </StatusBadge>
                 </td>
                 <td className={CELL}>
                   <RowActions>
+                    {(statusOf(u) === 'PENDING_APPROVAL' || statusOf(u) === 'REJECTED') && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        aria-label={`Approve ${u.name}`}
+                        loading={approve.isPending && approve.variables === u.id}
+                        onClick={() => onApprove(u)}
+                      >
+                        Approve
+                      </Button>
+                    )}
+                    {statusOf(u) === 'PENDING_APPROVAL' && (
+                      <Button
+                        size="sm"
+                        aria-label={`Reject ${u.name}`}
+                        onClick={() => setRejecting(u)}
+                      >
+                        Reject
+                      </Button>
+                    )}
+                    {statusOf(u) === 'DISABLED' && (
+                      <Button
+                        size="sm"
+                        aria-label={`Enable ${u.name}`}
+                        loading={update.isPending && update.variables?.id === u.id}
+                        onClick={() => onEnable(u)}
+                      >
+                        Enable
+                      </Button>
+                    )}
+                    {statusOf(u) === 'ACTIVE' && !self && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Disable ${u.name}`}
+                        onClick={() => setDisabling(u)}
+                      >
+                        Disable
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -308,6 +426,94 @@ export function AdminUsersPage() {
           onClose={() => setEditing(undefined)}
         />
       )}
+
+      <ConfirmDialog
+        open={disabling !== null}
+        title={disabling ? `Disable ${disabling.name}?` : 'Disable user'}
+        confirmLabel="Disable user"
+        loading={update.isPending}
+        error={update.isError ? message(update.error) : undefined}
+        onClose={() => {
+          update.reset();
+          setDisabling(null);
+        }}
+        onConfirm={() =>
+          disabling &&
+          update.mutate(
+            { id: disabling.id, patch: { active: false } },
+            {
+              onSuccess: () => {
+                toast(`Disabled ${disabling.name}`);
+                setDisabling(null);
+              },
+            },
+          )
+        }
+      >
+        <p>
+          {disabling?.name} is signed out at once and cannot sign in until you enable the account
+          again. Nothing is deleted.
+        </p>
+      </ConfirmDialog>
+
+      <Dialog
+        open={rejecting !== null}
+        title={rejecting ? `Reject ${rejecting.name}?` : 'Reject registration'}
+        onClose={() => {
+          reject.reset();
+          setRejecting(null);
+          setReason('');
+        }}
+      >
+        <p className="text-sm">
+          {rejecting?.name} is emailed that the registration was not approved. Their email address
+          stays taken; you can still approve them later.
+        </p>
+        <div className="mt-4">
+          <TextAreaField
+            label="Reason (optional, included in the email)"
+            maxLength={500}
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </div>
+        {reject.isError && (
+          <p role="alert" className="mt-3 text-sm font-medium text-danger">
+            {message(reject.error)}
+          </p>
+        )}
+        <div className="mt-6 flex justify-end gap-2">
+          <Button
+            onClick={() => {
+              reject.reset();
+              setRejecting(null);
+              setReason('');
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            loading={reject.isPending}
+            onClick={() =>
+              rejecting &&
+              reject.mutate(
+                { id: rejecting.id, reason: reason.trim() },
+                {
+                  onSuccess: () => {
+                    toast(`Rejected ${rejecting.name}. They have been emailed.`);
+                    setRejecting(null);
+                    setReason('');
+                  },
+                },
+              )
+            }
+          >
+            Reject registration
+          </Button>
+        </div>
+      </Dialog>
 
       <ConfirmDialog
         open={deleting !== null}

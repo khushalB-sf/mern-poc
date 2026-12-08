@@ -1,5 +1,8 @@
 import type { RouteObject } from 'react-router';
 import { LoginPage } from '../features/auth/LoginPage';
+import { RegisterPage } from '../features/auth/RegisterPage';
+import { ResendVerificationPage } from '../features/auth/ResendVerificationPage';
+import { VerifyEmailPage } from '../features/auth/VerifyEmailPage';
 import { RequireAuth } from '../features/auth/RequireAuth';
 import { RequireRole } from '../features/auth/RequireRole';
 import { QuestionListPage } from '../features/questions/QuestionListPage';
@@ -13,6 +16,14 @@ const page = <T extends string>(load: () => Promise<Record<T, React.ComponentTyp
 
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
+  // Public: registering, and the page the link in the confirmation email opens.
+  { path: '/register', element: <RegisterPage />, errorElement: <RouteError /> },
+  { path: '/verify-email', element: <VerifyEmailPage />, errorElement: <RouteError /> },
+  {
+    path: '/resend-verification',
+    element: <ResendVerificationPage />,
+    errorElement: <RouteError />,
+  },
   // Public: it explains the access rules and holds no data, so it needs no session.
   {
     element: <AppShell />,

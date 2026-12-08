@@ -42,8 +42,17 @@ const PITCH: { icon: IconName; title: string; text: string }[] = [
   },
 ];
 
+// The server says why only after a correct password (403); the words here match the codes in apps/api/src/modules/auth/service.ts.
+const NOT_ACTIVE: Record<string, string> = {
+  EMAIL_NOT_VERIFIED: 'Confirm your email address first: open the link we emailed you.',
+  PENDING_APPROVAL: 'Your registration is waiting for an administrator to approve it.',
+  REGISTRATION_REJECTED: 'Your registration was not approved.',
+  ACCOUNT_DISABLED: 'This account is disabled. Ask an administrator.',
+};
+
 function errorMessage(e: unknown) {
   if (e instanceof ApiError && e.status === 401) return 'The email or password is incorrect.';
+  if (e instanceof ApiError && e.status === 403 && NOT_ACTIVE[e.code]) return NOT_ACTIVE[e.code]!;
   if (e instanceof ApiError && e.status === 429)
     return 'Too many attempts. Wait a minute, then try again.';
   return "We couldn't sign you in. Check your connection and try again.";
@@ -233,6 +242,12 @@ export function LoginPage() {
           </form>
 
           <p className="mt-4 text-sm">
+            No account yet?{' '}
+            <Link to="/register" className="font-medium text-accent underline">
+              Create one
+            </Link>
+          </p>
+          <p className="mt-2 text-sm">
             <Link to="/how-it-works" className="font-medium text-accent underline">
               How access and permissions work
             </Link>

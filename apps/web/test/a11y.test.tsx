@@ -37,6 +37,32 @@ describe('accessibility (axe-core)', () => {
     expect(await violations(container)).toEqual([]);
   });
 
+  it('register page, including field errors', async () => {
+    mockApi(signedOut);
+    const { container } = renderApp('/register');
+    await userEvent.click(await screen.findByRole('button', { name: 'Create account' }));
+    await screen.findByText('Enter your name');
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it('verify-email page (used link) and resend page', async () => {
+    mockApi({
+      ...signedOut,
+      'POST /api/auth/verify-email': {
+        status: 400,
+        body: { error: { code: 'INVALID_TOKEN', message: 'x' } },
+      },
+    });
+    const verify = renderApp('/verify-email?token=abc123abc123abc123abc123');
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm my email' }));
+    await screen.findByRole('alert');
+    expect(await violations(verify.container)).toEqual([]);
+    verify.unmount();
+    const resend = renderApp('/resend-verification');
+    await screen.findByRole('button', { name: 'Send the link' });
+    expect(await violations(resend.container)).toEqual([]);
+  });
+
   it('question list with results, restricted rows and filters', async () => {
     mockApi({
       ...baseHandlers,

@@ -318,24 +318,29 @@ describe('A6 login input abuse', () => {
     expect(res.headers['set-cookie']).toBeUndefined();
   });
 
-  it('unknown, disabled and deleted accounts get the byte-identical response', async () => {
+  it('unknown and deleted accounts, and a disabled one asked with a wrong password, get the byte-identical response', async () => {
     const { app } = makeApp(db);
     await db.appUser.update({ where: { id: world.users.authorB.id }, data: { active: false } });
     await db.appUser.update({
       where: { id: world.users.plain.id },
       data: { deletedAt: new Date(), active: false },
     });
-    const ask = async (email: string) => {
-      const r = await request(app).post('/api/auth/login').send({ email, password: PASSWORD });
+    const ask = async (email: string, password = PASSWORD) => {
+      const r = await request(app).post('/api/auth/login').send({ email, password });
       return { status: r.status, body: JSON.stringify(r.body), cookies: r.headers['set-cookie'] };
     };
     const [unknown, disabled, deleted] = [
       await ask('nobody@test.dev'),
-      await ask('authorb@test.dev'),
+      await ask('authorb@test.dev', 'wrong-password'),
       await ask('plain@test.dev'),
     ];
     expect(disabled).toEqual(unknown);
     expect(deleted).toEqual(unknown);
+    // T-54: the person who proves they know the password is told why they cannot sign in; nobody else learns anything.
+    const told = await ask('authorb@test.dev');
+    expect(told.status).toBe(403);
+    expect(told.body).toContain('ACCOUNT_DISABLED');
+    expect(told.cookies).toBeUndefined();
   });
 });
 

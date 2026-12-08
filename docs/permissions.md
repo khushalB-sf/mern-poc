@@ -80,6 +80,9 @@ Declared in `apps/api/src/policy/routes.ts`. A test fails when a route is missin
 | `POST /api/auth/login` | public |
 | `POST /api/auth/refresh` | public |
 | `POST /api/auth/logout` | public |
+| `POST /api/auth/register` | public |
+| `POST /api/auth/verify-email` | public |
+| `POST /api/auth/resend-verification` | public |
 | `GET /api/auth/me` | session |
 | `GET /api/tags` | session |
 | `GET /api/departments` | department-list |
@@ -101,6 +104,8 @@ Declared in `apps/api/src/policy/routes.ts`. A test fails when a route is missin
 | `PATCH /api/admin/users/:id` | admin |
 | `DELETE /api/admin/users/:id` | admin |
 | `POST /api/admin/users/:id/restore` | admin |
+| `POST /api/admin/users/:id/approve` | admin |
+| `POST /api/admin/users/:id/reject` | admin |
 | `PUT /api/admin/users/:id/departments` | admin |
 | `GET /api/admin/departments` | admin |
 | `POST /api/admin/departments` | admin |

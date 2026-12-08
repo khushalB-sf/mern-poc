@@ -14,6 +14,15 @@ enum Role {
   ADMIN
 }
 
+// Registration lifecycle (T-54). `AppUser.active` stays the gate every check reads; a trigger keeps it equal to `status = ACTIVE`.
+enum UserStatus {
+  PENDING_VERIFICATION
+  PENDING_APPROVAL
+  ACTIVE
+  DISABLED
+  REJECTED
+}
+
 enum QuestionStatus {
   PENDING
   APPROVED
@@ -47,25 +56,37 @@ enum AuditType {
   USER_RESTORED
   API_KEY_CREATED
   API_KEY_REVOKED
+  USER_REGISTERED
+  USER_EMAIL_VERIFIED
+  USER_APPROVED
+  USER_REJECTED
+  USER_DISABLED
+  USER_ENABLED
 }
 
 model AppUser {
-  id            String            @id @default(uuid()) @db.Uuid
-  email         String            @unique
-  name          String
-  passwordHash  String            @map("password_hash")
-  role          Role              @default(USER)
-  active        Boolean           @default(true)
+  id                   String            @id @default(uuid()) @db.Uuid
+  email                String            @unique
+  name                 String
+  passwordHash         String            @map("password_hash")
+  role                 Role              @default(USER)
+  // Derived: the database keeps it equal to (status = ACTIVE), so write `status` and read either. See migration 20261208100000.
+  active               Boolean           @default(true)
+  status               UserStatus        @default(ACTIVE)
+  emailVerifiedAt      DateTime?         @map("email_verified_at") @db.Timestamptz()
+  // SHA-256 of the one-time email-verification token (never the token itself) and when it stops working.
+  verifyTokenHash      String?           @unique @map("verify_token_hash")
+  verifyTokenExpiresAt DateTime?         @map("verify_token_expires_at") @db.Timestamptz()
   // Soft delete: the row stays so authored questions and the audit trail keep their author.
-  deletedAt     DateTime?         @map("deleted_at") @db.Timestamptz()
-  grants        DepartmentGrant[]
-  questions     Question[]        @relation("QuestionAuthor")
-  reviewed      Question[]        @relation("QuestionReviewer")
-  auditEvents   AuditEvent[]
-  refreshTokens RefreshToken[]
-  notifications Notification[]
-  apiKeys       ApiKey[]
-  idemKeys      IdempotencyKey[]
+  deletedAt            DateTime?         @map("deleted_at") @db.Timestamptz()
+  grants               DepartmentGrant[]
+  questions            Question[]        @relation("QuestionAuthor")
+  reviewed             Question[]        @relation("QuestionReviewer")
+  auditEvents          AuditEvent[]
+  refreshTokens        RefreshToken[]
+  notifications        Notification[]
+  apiKeys              ApiKey[]
+  idemKeys             IdempotencyKey[]
 
   @@map("app_user")
 }
@@ -267,14 +288,14 @@ model IdempotencyKey {
 /// One row per background job (T-45): when it last ran and whether it worked. (How often it should run is in the code, `JOBS`.) The worker writes it; the
 /// runner reads it to decide whether the job is due; the API turns it into the "last success" metric an alert watches.
 model JobRun {
-  name            String    @id
-  lastStartedAt   DateTime? @map("last_started_at") @db.Timestamptz()
-  lastSuccessAt   DateTime? @map("last_success_at") @db.Timestamptz()
-  lastFailureAt   DateTime? @map("last_failure_at") @db.Timestamptz()
+  name           String    @id
+  lastStartedAt  DateTime? @map("last_started_at") @db.Timestamptz()
+  lastSuccessAt  DateTime? @map("last_success_at") @db.Timestamptz()
+  lastFailureAt  DateTime? @map("last_failure_at") @db.Timestamptz()
   /// The error message of our own code, cut to 500 characters. Never a row's content.
-  lastError       String?   @map("last_error")
-  lastDurationMs  Int?      @map("last_duration_ms")
-  lastChanged     Int?      @map("last_changed")
+  lastError      String?   @map("last_error")
+  lastDurationMs Int?      @map("last_duration_ms")
+  lastChanged    Int?      @map("last_changed")
 
   @@map("job_run")
 }

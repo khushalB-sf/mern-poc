@@ -73,7 +73,7 @@ export const paths = {
       tags: ['Auth'],
       summary: 'Log in (sets httpOnly cookies)',
       description:
-        'Unknown email, wrong password and disabled account all return the same 401. Rate limited per IP + email.',
+        'Unknown email and wrong password return the same 401. Only after a correct password is a person told why they cannot sign in: 403 `EMAIL_NOT_VERIFIED`, `PENDING_APPROVAL`, `REGISTRATION_REJECTED` or `ACCOUNT_DISABLED`. Rate limited per IP + email.',
       requestBody: { required: true, content: json(ref('LoginBody')) },
       responses: {
         200: {
@@ -87,6 +87,69 @@ export const paths = {
           'UNAUTHENTICATED',
           'Invalid email or password',
         ),
+        403: errorResponse(
+          'Correct password, but the account cannot sign in yet or any more',
+          'PENDING_APPROVAL',
+          'Your registration is waiting for an administrator to approve it',
+        ),
+        429: R[429],
+      },
+    },
+  },
+  '/auth/register': {
+    post: {
+      tags: ['Auth'],
+      summary: 'Register an account (needs an administrator to approve it)',
+      description:
+        'Creates a plain `USER` (there is no role in the body) and emails a confirmation link. The answer is the same whether or not the email is already registered. The account cannot sign in until the email is confirmed and an administrator approves it. Only exists when the server can send mail (`SMTP_HOST`): 404 otherwise. Rate limited per IP.',
+      requestBody: { required: true, content: json(ref('RegisterBody')) },
+      responses: {
+        202: {
+          description: 'Accepted',
+          content: json({ type: 'object', properties: { message: { type: 'string' } } }),
+        },
+        400: R[400],
+        404: errorResponse('Registration is not enabled', 'NOT_FOUND', 'Not found'),
+        429: R[429],
+      },
+    },
+  },
+  '/auth/verify-email': {
+    post: {
+      tags: ['Auth'],
+      summary: 'Confirm an email address with the token from the link',
+      description:
+        'POST, not GET, so a mail scanner opening the link cannot spend the one-time token. The token works once and expires after 24 hours.',
+      requestBody: { required: true, content: json(ref('VerifyEmailBody')) },
+      responses: {
+        200: {
+          description: 'Confirmed; the registration now waits for an administrator',
+          content: json({ type: 'object', properties: { message: { type: 'string' } } }),
+        },
+        400: errorResponse(
+          'Unknown, used or expired token',
+          'INVALID_TOKEN',
+          'This link is invalid, was already used, or has expired',
+        ),
+        404: errorResponse('Registration is not enabled', 'NOT_FOUND', 'Not found'),
+        429: R[429],
+      },
+    },
+  },
+  '/auth/resend-verification': {
+    post: {
+      tags: ['Auth'],
+      summary: 'Send the confirmation link again',
+      description:
+        'Always the same answer, whether or not the email is waiting for confirmation. A new link replaces (and ends) the old one. Rate limited per IP and per IP + email.',
+      requestBody: { required: true, content: json(ref('ResendVerificationBody')) },
+      responses: {
+        202: {
+          description: 'Accepted',
+          content: json({ type: 'object', properties: { message: { type: 'string' } } }),
+        },
+        400: R[400],
+        404: errorResponse('Registration is not enabled', 'NOT_FOUND', 'Not found'),
         429: R[429],
       },
     },

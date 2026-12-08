@@ -5,6 +5,7 @@ import type {
   Department,
   DepartmentImpact,
   Role,
+  UserStatus,
   DepartmentTechnologies,
 } from '../../shared/api/types';
 
@@ -26,11 +27,11 @@ export interface UserFilters {
   /** '' = any role */
   role: Role | '';
   /** '' = any status */
-  active: 'true' | 'false' | '';
+  status: UserStatus | '';
   /** A department id, '' = any */
   departmentId: string;
 }
-export const NO_USER_FILTERS: UserFilters = { q: '', role: '', active: '', departmentId: '' };
+export const NO_USER_FILTERS: UserFilters = { q: '', role: '', status: '', departmentId: '' };
 
 export const listAdminUsers = (f: UserFilters, cursor: string | undefined, signal?: AbortSignal) =>
   apiFetch<Page<AdminUser>>(`/admin/users${listQuery({ ...f, cursor })}`, { signal });
@@ -59,6 +60,17 @@ export const updateUser = (id: string, body: UserPatch) =>
   apiFetch<{ user: AdminUser }>(`/admin/users/${id}`, { method: 'PATCH', body }).then(
     (r) => r.user,
   );
+
+export const approveUser = (id: string) =>
+  apiFetch<{ user: AdminUser }>(`/admin/users/${id}/approve`, { method: 'POST' }).then(
+    (r) => r.user,
+  );
+
+export const rejectUser = (id: string, reason: string) =>
+  apiFetch<{ user: AdminUser }>(`/admin/users/${id}/reject`, {
+    method: 'POST',
+    body: reason ? { reason } : {},
+  }).then((r) => r.user);
 
 export const deleteUser = (id: string) =>
   apiFetch<void>(`/admin/users/${id}`, { method: 'DELETE' });

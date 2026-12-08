@@ -27,6 +27,21 @@ export interface NotifyJob {
   questionId: string;
 }
 
+/**
+ * An email to send (T-54), on the same queue and worker as the notifications: it needs the same retries and the same dead-letter copy.
+ * The job names the person and the kind of mail and nothing else: no address, no token, no link, so neither Redis nor the dead-letter
+ * copy (which is never removed) holds anything to misuse. The worker looks the user up and, for `verify`, mints the token when it sends.
+ */
+export interface MailJob {
+  kind: 'mail';
+  mail: 'verify' | 'admin-new-user' | 'approved' | 'rejected';
+  userId: string;
+  /** Typed by an admin on `rejected`; short free text, shown in that one email. */
+  reason?: string | undefined;
+}
+export type QueueJob = NotifyJob | MailJob;
+export const isMailJob = (j: QueueJob): j is MailJob => 'kind' in j && j.kind === 'mail';
+
 export interface QueueOptions {
   /** Redis key prefix. Tests use their own so they never see each other's jobs. */
   prefix?: string;
@@ -69,7 +84,7 @@ export async function deliverNotification(db: Db, jobId: string, data: NotifyJob
 
 export interface Notifier {
   /** Adds the job; rejects if Redis cannot be reached quickly (the caller then inserts directly). `decisionKey` makes the job id. */
-  enqueue(data: NotifyJob, decisionKey: string): Promise<void>;
+  enqueue(data: QueueJob, decisionKey: string): Promise<void>;
   counts(): Promise<{ waiting: number; dead: number }>;
   close(): Promise<void>;
 }
@@ -84,7 +99,7 @@ export function createNotifier(url: string, opts: QueueOptions = {}): Notifier {
     connectTimeout: 1000,
     commandTimeout: ADD_TIMEOUT_MS,
   });
-  const queue = new Queue<NotifyJob>(NOTIFY_QUEUE, { connection, ...(prefix && { prefix }) });
+  const queue = new Queue<QueueJob>(NOTIFY_QUEUE, { connection, ...(prefix && { prefix }) });
   const dead = new Queue(DEAD_QUEUE, { connection, ...(prefix && { prefix }) });
   // An error event nobody listens to is an unhandled exception. The failure shows up where it matters: in `enqueue` rejecting.
   queue.on('error', () => {});
@@ -132,24 +147,34 @@ export function createNotifier(url: string, opts: QueueOptions = {}): Notifier {
 }
 
 type Deliver = (jobId: string, data: NotifyJob) => Promise<void>;
+type DeliverMail = (job: MailJob) => Promise<void>;
 
 /** The consumer, for the worker process. `deliver` is the seam the tests use to make delivery fail. */
 export function startNotificationWorker(
   url: string,
   db: Db,
   logger: Logger,
-  opts: QueueOptions & { deliver?: Deliver } = {},
+  opts: QueueOptions & { deliver?: Deliver; deliverMail?: DeliverMail } = {},
 ) {
-  const { prefix, deliver = (id, d) => deliverNotification(db, id, d) } = opts;
+  const { prefix, deliver = (id, d) => deliverNotification(db, id, d), deliverMail } = opts;
   // A worker blocks on a read, so unlike the producer it must wait for ever and must not time out its commands.
   const connection = connectionFromUrl(url, { maxRetriesPerRequest: null });
   const deadQueue = new Queue(DEAD_QUEUE, { connection, ...(prefix && { prefix }) });
   deadQueue.on('error', () => {});
-  const worker = new Worker<NotifyJob>(NOTIFY_QUEUE, (job) => deliver(job.id!, job.data), {
-    connection,
-    concurrency: 5,
-    ...(prefix && { prefix }),
-  });
+  const worker = new Worker<QueueJob>(
+    NOTIFY_QUEUE,
+    async (job) => {
+      if (!isMailJob(job.data)) return deliver(job.id!, job.data);
+      // A worker without SMTP settings fails the job (retried, then dead-lettered) instead of dropping the mail without a trace.
+      if (!deliverMail) throw new Error('this worker has no mail settings (SMTP_HOST)');
+      return deliverMail(job.data);
+    },
+    {
+      connection,
+      concurrency: 5,
+      ...(prefix && { prefix }),
+    },
+  );
   worker.on('error', (err) => logger.error({ err }, 'notification worker: redis error'));
   worker.on('failed', (job, err) => {
     if (!job) return;

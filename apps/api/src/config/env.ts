@@ -72,6 +72,18 @@ const schema = z.object({
     .optional(),
   ADMIN_EMAIL: z.email().max(254).optional(),
   ADMIN_PASSWORD: z.string().min(12, 'must be at least 12 characters').max(200).optional(),
+  // Outgoing mail (T-54). Unset SMTP_HOST = no mail: self-registration is then off (its routes answer 404), because nobody could verify.
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  // true = TLS from the first byte (port 465). false = plain, upgraded with STARTTLS when the server offers it.
+  SMTP_SECURE: bool.default(false),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASS: z.string().min(1).optional(),
+  MAIL_FROM: z.string().min(3).max(254).optional(),
+  // Where the web app lives, for the links in emails. From config, never from a request header (a Host header is the caller's to choose).
+  APP_BASE_URL: z.url().optional(),
+  // Per client IP and hour, for registering and for asking for another verification email.
+  RATE_LIMIT_REGISTER_PER_HOUR: z.coerce.number().int().min(1).default(5),
   SEED_ON_START: bool.default(false),
   // No default (T-43): a default is what a deployment gets by doing nothing. Required, below, when SEED_ON_START is true.
   SEED_PASSWORD: z.string().min(8).optional(),
@@ -103,6 +115,14 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
   }
   if (parsed.data.TELEMETRY === 'azure' && !parsed.data.APPLICATIONINSIGHTS_CONNECTION_STRING) {
     throw new Error('TELEMETRY=azure needs APPLICATIONINSIGHTS_CONNECTION_STRING');
+  }
+  if (parsed.data.SMTP_HOST && !(parsed.data.MAIL_FROM && parsed.data.APP_BASE_URL)) {
+    throw new Error(
+      'SMTP_HOST needs MAIL_FROM and APP_BASE_URL (the sender, and where the links in emails point)',
+    );
+  }
+  if (Boolean(parsed.data.SMTP_USER) !== Boolean(parsed.data.SMTP_PASS)) {
+    throw new Error('SMTP_USER and SMTP_PASS must be set together');
   }
   if (Boolean(parsed.data.ADMIN_EMAIL) !== Boolean(parsed.data.ADMIN_PASSWORD)) {
     throw new Error(

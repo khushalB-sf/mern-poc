@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Config } from '../../config/env.js';
 import type { Db } from '../../db/prisma.js';
-import { unauthorized } from '../../http/errors.js';
+import { AppError, unauthorized } from '../../http/errors.js';
 import { equaliseTiming, verifyPassword } from './password.js';
 import {
   REFRESH_TTL_SECONDS,
@@ -17,6 +17,23 @@ const publicUser = (u: { id: string; email: string; name: string; role: string }
   name: u.name,
   role: u.role,
 });
+
+const NOT_ACTIVE: Record<string, [code: string, message: string]> = {
+  PENDING_VERIFICATION: [
+    'EMAIL_NOT_VERIFIED',
+    'Confirm your email address first: use the link we sent you',
+  ],
+  PENDING_APPROVAL: [
+    'PENDING_APPROVAL',
+    'Your registration is waiting for an administrator to approve it',
+  ],
+  REJECTED: ['REGISTRATION_REJECTED', 'Your registration was not approved'],
+  DISABLED: ['ACCOUNT_DISABLED', 'This account is disabled. Ask an administrator'],
+};
+const notActive = (status: string) => {
+  const [code, message] = NOT_ACTIVE[status] ?? NOT_ACTIVE.DISABLED!;
+  return new AppError(403, code, message);
+};
 
 export function createAuthService(db: Db, config: Config) {
   async function issue(userId: string, familyId: string) {
@@ -49,7 +66,9 @@ export function createAuthService(db: Db, config: Config) {
         throw unauthorized('Invalid email or password');
       }
       const ok = await verifyPassword(user.passwordHash, password);
-      if (!ok || !user.active) throw unauthorized('Invalid email or password');
+      if (!ok || user.deletedAt) throw unauthorized('Invalid email or password');
+      // Only someone who proved they know the password is told why they cannot sign in (T-54): a stranger learns nothing about an address.
+      if (!user.active) throw notActive(user.status);
       return { user: publicUser(user), ...(await issue(user.id, randomUUID())) };
     },
 

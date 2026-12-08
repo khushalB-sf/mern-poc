@@ -177,25 +177,41 @@ export function UserDialog({
             ))}
           </SelectField>
         )}
-        {editing && (
-          <div>
-            <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                disabled={isSelf}
-                aria-describedby={isSelf ? 'self-active-hint' : undefined}
-                className="size-4 accent-[var(--accent)]"
-                {...register('active')}
-              />
-              Active (can sign in)
-            </label>
-            {isSelf && (
-              <p id="self-active-hint" className="mt-1 text-xs text-ink-soft">
-                You can't deactivate your own account.
-              </p>
-            )}
-          </div>
-        )}
+        {editing &&
+          user &&
+          (user.status === 'PENDING_VERIFICATION' ||
+            user.status === 'PENDING_APPROVAL' ||
+            user.status === 'REJECTED') && (
+            <p className="text-sm text-ink-soft">
+              This registration is not active yet. Use Approve or Reject in the list; the account
+              cannot be switched on from here.
+            </p>
+          )}
+        {editing &&
+          !(
+            user &&
+            (user.status === 'PENDING_VERIFICATION' ||
+              user.status === 'PENDING_APPROVAL' ||
+              user.status === 'REJECTED')
+          ) && (
+            <div>
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  disabled={isSelf}
+                  aria-describedby={isSelf ? 'self-active-hint' : undefined}
+                  className="size-4 accent-[var(--accent)]"
+                  {...register('active')}
+                />
+                Active (can sign in)
+              </label>
+              {isSelf && (
+                <p id="self-active-hint" className="mt-1 text-xs text-ink-soft">
+                  You can't deactivate your own account.
+                </p>
+              )}
+            </div>
+          )}
         <DepartmentChecks departments={departments} picked={picked} onToggle={toggle} />
         <div className="flex justify-end gap-2 pt-2">
           <Button onClick={onClose}>Cancel</Button>

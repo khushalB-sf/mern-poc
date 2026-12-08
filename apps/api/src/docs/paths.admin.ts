@@ -51,6 +51,16 @@ export const adminPaths = {
           schema: { type: 'string', enum: ['true', 'false'] },
         },
         {
+          name: 'status',
+          in: 'query',
+          required: false,
+          description:
+            'Only accounts in this state, e.g. `PENDING_APPROVAL` for the registrations waiting for a decision',
+          schema: {
+            enum: ['PENDING_VERIFICATION', 'PENDING_APPROVAL', 'ACTIVE', 'DISABLED', 'REJECTED'],
+          },
+        },
+        {
           name: 'departmentId',
           in: 'query',
           required: false,
@@ -86,7 +96,7 @@ export const adminPaths = {
       tags: ['Admin'],
       summary: 'Edit a user: name, email, role, active, password (ADMIN)',
       description:
-        "Takes effect on the user's next request. Setting a password, or active=false, also signs the user out everywhere. You cannot change your own role or deactivate yourself.",
+        "Takes effect on the user's next request. Setting a password, or active=false (disable), also signs the user out everywhere; active=true enables a disabled account again (409 `NOT_DISABLED` for a pending or rejected one: approve it instead). You cannot change your own role or deactivate yourself.",
       security: secured,
       parameters: [idParam],
       requestBody: { required: true, content: json(ref('UpdateUserBody')) },
@@ -119,6 +129,57 @@ export const adminPaths = {
         401: R[401],
         403: R[403],
         404: errorResponse('No such user', 'NOT_FOUND', 'User not found'),
+      },
+    },
+  },
+  '/admin/users/{id}/approve': {
+    post: {
+      tags: ['Admin'],
+      summary: 'Approve a registration (ADMIN)',
+      description:
+        'A user whose email is confirmed (`PENDING_APPROVAL`), or one rejected earlier, becomes `ACTIVE` and is emailed. Use `PATCH` with `active` to disable or enable an account.',
+      security: secured,
+      parameters: [idParam],
+      responses: {
+        200: {
+          description: 'Approved',
+          content: json({ type: 'object', properties: { user: ref('AdminUser') } }),
+        },
+        400: R[400],
+        401: R[401],
+        403: R[403],
+        404: errorResponse('No such user', 'NOT_FOUND', 'User not found'),
+        409: errorResponse(
+          'Not waiting for a decision',
+          'NOT_PENDING',
+          'This registration is not waiting for a decision',
+        ),
+      },
+    },
+  },
+  '/admin/users/{id}/reject': {
+    post: {
+      tags: ['Admin'],
+      summary: 'Reject a registration (ADMIN)',
+      description:
+        'The user becomes `REJECTED` and is emailed, with the optional reason (the reason is not stored). Their email stays taken; approving them later is still possible.',
+      security: secured,
+      parameters: [idParam],
+      requestBody: { required: false, content: json(ref('RejectUserBody')) },
+      responses: {
+        200: {
+          description: 'Rejected',
+          content: json({ type: 'object', properties: { user: ref('AdminUser') } }),
+        },
+        400: R[400],
+        401: R[401],
+        403: R[403],
+        404: errorResponse('No such user', 'NOT_FOUND', 'User not found'),
+        409: errorResponse(
+          'Not waiting for a decision',
+          'NOT_PENDING',
+          'This registration is not waiting for a decision',
+        ),
       },
     },
   },

@@ -62,17 +62,25 @@ describe('login', () => {
     expect(res.body).not.toHaveProperty('accessToken');
   });
 
-  it('gives the identical response for wrong password, unknown email and a disabled account', async () => {
+  it('gives the identical response for wrong password and unknown email, and for a disabled account unless the password is right', async () => {
     await db.appUser.update({ where: { email: 'authorb@test.dev' }, data: { active: false } });
-    const [wrong, unknown, disabled] = await Promise.all([
+    const [wrong, unknown, disabledWrongPassword] = await Promise.all([
       login('authora@test.dev', 'nope'),
       login('ghost@test.dev', PASSWORD),
-      login('authorb@test.dev', PASSWORD),
+      login('authorb@test.dev', 'nope'),
     ]);
-    for (const r of [wrong, unknown, disabled]) expect(r.status).toBe(401);
+    for (const r of [wrong, unknown, disabledWrongPassword]) expect(r.status).toBe(401);
     expect(unknown.body).toEqual(wrong.body);
-    expect(disabled.body).toEqual(wrong.body);
+    expect(disabledWrongPassword.body).toEqual(wrong.body);
     expect(setCookies(wrong)).toHaveLength(0);
+  });
+
+  it('tells a disabled account why, only after the right password (T-54), and sets no cookie', async () => {
+    await db.appUser.update({ where: { email: 'authorb@test.dev' }, data: { active: false } });
+    const res = await login('authorb@test.dev', PASSWORD);
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('ACCOUNT_DISABLED');
+    expect(setCookies(res)).toHaveLength(0);
   });
 
   it('treats the email case-insensitively and ignores surrounding whitespace', async () => {

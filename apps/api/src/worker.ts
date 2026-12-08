@@ -2,6 +2,8 @@ import pino from 'pino';
 import { loadConfig } from './config/env.js';
 import { createDb } from './db/prisma.js';
 import { startMaintenance } from './maintenance.js';
+import { createSmtpSender } from './modules/mail/mailer.js';
+import { createMailDelivery } from './modules/registration/mail.js';
 import { startNotificationWorker } from './queue.js';
 
 /**
@@ -19,8 +21,11 @@ const db = createDb(config.DATABASE_URL, {
 });
 
 const maintenance = startMaintenance(db, logger);
+const send = createSmtpSender(config);
 const notifications = config.REDIS_URL
-  ? startNotificationWorker(config.REDIS_URL, db, logger)
+  ? startNotificationWorker(config.REDIS_URL, db, logger, {
+      ...(send && { deliverMail: createMailDelivery(db, config, send) }),
+    })
   : undefined;
 logger.info({ notificationQueue: Boolean(notifications) }, 'worker started');
 // This process has no server, and the maintenance timer is unref()'d (so tests can end). Without Redis nothing else is left, so the

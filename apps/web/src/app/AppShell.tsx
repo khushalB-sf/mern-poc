@@ -6,6 +6,7 @@ import { Icon, type IconName } from '../shared/ui/Icon';
 import { cx } from '../shared/ui/cx';
 import { ROLE_LABEL } from '../shared/lib/format';
 import { isAdmin, useLogout, useMe } from '../features/auth/hooks';
+import { usePendingRegistrations } from '../features/admin/hooks';
 import { useNotifications } from '../features/notifications/hooks';
 import { useSummary } from '../features/questions/hooks';
 
@@ -61,6 +62,7 @@ export function AppShell() {
   const { pathname, search } = useLocation();
   const summary = useSummary(Boolean(me));
   const notifications = useNotifications(Boolean(me));
+  const pendingUsers = usePendingRegistrations(Boolean(me && isAdmin(me)));
   const onList = pathname === '/';
   const queueActive = onList && search.includes('status=PENDING');
   const mineActive = onList && search.includes('mine=true');
@@ -169,7 +171,14 @@ export function AppShell() {
               >
                 Admin
               </p>
-              <SideLink to="/admin/users" icon="users">
+              <SideLink
+                to={
+                  pendingUsers.data?.count ? '/admin/users?status=PENDING_APPROVAL' : '/admin/users'
+                }
+                icon="users"
+                badge={pendingUsers.data?.count ?? 0}
+                badgeWord="registrations waiting for approval"
+              >
                 Users
               </SideLink>
               <SideLink to="/admin/departments" icon="building">
