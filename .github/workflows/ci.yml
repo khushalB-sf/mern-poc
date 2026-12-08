@@ -181,7 +181,7 @@ jobs:
     steps:
       # The script is the only thing taken from the repository; the images come from the artifact.
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: scanned-images
       - run: docker load -i images.tar
