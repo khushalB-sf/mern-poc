@@ -21,6 +21,7 @@ export const testEnv = {
   RATE_LIMIT_LOGIN_IP_PER_MIN: '100000',
   RATE_LIMIT_OTHER_PER_MIN: '100000',
   RATE_LIMIT_AUTH_PER_MIN: '100000',
+  RATE_LIMIT_REGISTER_PER_HOUR: '100000',
 };
 
 export const testConfig = (over: Record<string, string> = {}): Config =>
@@ -189,6 +190,9 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['post', '/api/auth/login'],
   ['post', '/api/auth/refresh'],
   ['post', '/api/auth/logout'],
+  ['post', '/api/auth/register'],
+  ['post', '/api/auth/verify-email'],
+  ['post', '/api/auth/resend-verification'],
   ['get', '/api/auth/me'],
   ['get', '/api/tags'],
   ['get', '/api/departments'],
@@ -210,6 +214,8 @@ export const MANIFEST: [method: 'get' | 'post' | 'patch' | 'put' | 'delete', pat
   ['patch', `/api/admin/users/${UUID}`],
   ['delete', `/api/admin/users/${UUID}`],
   ['post', `/api/admin/users/${UUID}/restore`],
+  ['post', `/api/admin/users/${UUID}/approve`],
+  ['post', `/api/admin/users/${UUID}/reject`],
   ['put', `/api/admin/users/${UUID}/departments`],
   ['get', '/api/admin/departments'],
   ['post', '/api/admin/departments'],

@@ -19,8 +19,10 @@ import {
   restoreDeletedQuestion,
   updateDepartment,
 } from './departments.js';
+import type { DispatchMail } from '../registration/mail.js';
 import {
   createUser,
+  decideRegistration,
   deleteUser,
   listUsers,
   restoreUser,
@@ -53,6 +55,9 @@ const userListQuery = z.strictObject({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  status: z
+    .enum(['PENDING_VERIFICATION', 'PENDING_APPROVAL', 'ACTIVE', 'DISABLED', 'REJECTED'])
+    .optional(),
   departmentId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: stringIdCursor.optional(),
@@ -63,10 +68,10 @@ const deletedQuestionsQuery = z.strictObject({
 });
 
 const role = z.enum(['USER', 'AUTHOR', 'REVIEWER', 'ADMIN']);
-const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
-const name = z.string().trim().min(1).max(100);
+export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const name = z.string().trim().min(1).max(100);
 // Upper bound keeps Argon2 from being used as a CPU-exhaustion lever (same as login).
-const password = z.string().min(8).max(200);
+export const password = z.string().min(8).max(200);
 const description = z
   .string()
   .trim()
@@ -90,6 +95,10 @@ export const updateUserSchema = z
     password: password.optional(),
   })
   .refine((o) => Object.keys(o).length > 0, 'At least one field is required');
+export const rejectSchema = z.strictObject({
+  // Shown in the rejection email only; not stored.
+  reason: z.string().trim().max(500).optional(),
+});
 export const userDepartmentsSchema = z.strictObject({ departmentIds: z.array(z.uuid()).max(100) });
 export const technologyBody = z.strictObject({ label: z.string().trim().min(1).max(50) });
 export const createDepartmentSchema = z.strictObject({ name, description: description.optional() });
@@ -98,7 +107,12 @@ export const updateDepartmentSchema = z
   .refine((o) => Object.keys(o).length > 0, 'At least one field is required');
 
 /** Everything here is ADMIN-only; the gate is applied to the whole router before any validator runs. */
-export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
+export function adminRoutes(
+  db: Db,
+  config: Config,
+  limit: RequestHandler,
+  dispatchMail?: DispatchMail,
+) {
   const router = Router();
   router.use(requireAuth(db, config), limit, requireGate('admin'));
 
@@ -110,6 +124,30 @@ export function adminRoutes(db: Db, config: Config, limit: RequestHandler) {
     const { id } = res.locals.params as z.infer<typeof idParams>;
     res.json({ user: await restoreUser(db, req.log, req.user!, id) });
   });
+
+  router.post('/users/:id/approve', validateParams(idParams), async (req, res) => {
+    const { id } = res.locals.params as z.infer<typeof idParams>;
+    const user = await decideRegistration(db, req.log, req.user!, id, 'APPROVED');
+    dispatchMail?.({ kind: 'mail', mail: 'approved', userId: id });
+    res.json({ user });
+  });
+
+  router.post(
+    '/users/:id/reject',
+    validateParams(idParams),
+    // The reason is optional, so is the body: a caller with nothing to say sends nothing.
+    (req, _res, next) => {
+      req.body ??= {};
+      next();
+    },
+    validateBody(rejectSchema),
+    async (req, res) => {
+      const { id } = res.locals.params as z.infer<typeof idParams>;
+      const user = await decideRegistration(db, req.log, req.user!, id, 'REJECTED');
+      dispatchMail?.({ kind: 'mail', mail: 'rejected', userId: id, reason: req.body.reason });
+      res.json({ user });
+    },
+  );
 
   router.post('/users', validateBody(createUserSchema), async (req, res) => {
     res.status(201).json({ user: await createUser(db, req.log, req.user!, req.body as NewUser) });

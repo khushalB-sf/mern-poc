@@ -279,8 +279,8 @@ describe('admin users page', () => {
 
     await userEvent.selectOptions(screen.getByLabelText('Role'), 'REVIEWER');
     await waitFor(() => expect(lastUsersCall()).toContain('role=REVIEWER'));
-    await userEvent.selectOptions(screen.getByLabelText('Status'), 'false');
-    await waitFor(() => expect(lastUsersCall()).toContain('active=false'));
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'DISABLED');
+    await waitFor(() => expect(lastUsersCall()).toContain('status=DISABLED'));
     await userEvent.selectOptions(screen.getByLabelText('Department'), 'c1');
     await waitFor(() => expect(lastUsersCall()).toContain('departmentId=c1'));
     await waitFor(() => expect(lastUsersCall()).toContain('role=REVIEWER'));
@@ -291,7 +291,7 @@ describe('admin users page', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
-  it('shows each account as Active or Deactivated, and a message when a filter matches nobody', async () => {
+  it('shows each account as Active or Disabled, and a message when a filter matches nobody', async () => {
     mockApi({
       ...handlers,
       'GET /api/admin/users': {
@@ -301,7 +301,7 @@ describe('admin users page', () => {
     renderApp('/admin/users');
     const table = await screen.findByRole('table', { name: /Users, their role/ });
     expect(within(table).getByText('Active')).toBeInTheDocument();
-    expect(within(table).getByText('Deactivated')).toBeInTheDocument();
+    expect(within(table).getByText('Disabled')).toBeInTheDocument();
   });
 
   it('has no axe violations', async () => {

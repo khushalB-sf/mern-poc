@@ -9,6 +9,9 @@ import type { Config } from '../config/env.js';
 import type { Db } from '../db/prisma.js';
 import { adminRoutes } from '../modules/admin/routes.js';
 import { authRoutes } from '../modules/auth/routes.js';
+import { createSmtpSender, type SendMail } from '../modules/mail/mailer.js';
+import { createDispatch, createMailDelivery } from '../modules/registration/mail.js';
+import { registrationRoutes } from '../modules/registration/routes.js';
 import { departmentRoutes } from '../modules/departments/routes.js';
 import { keyRoutes } from '../modules/keys/routes.js';
 import { notificationRoutes } from '../modules/notifications/routes.js';
@@ -29,9 +32,11 @@ export interface AppDeps {
   db: Db;
   /** The notification queue (T-45); absent without Redis, and notifications are then inserted inside the review's transaction. */
   notifier?: Notifier;
+  /** Outgoing mail (T-54). Absent: built from SMTP_HOST, and without that there is no mail and self-registration is off. Tests pass a recorder. */
+  mail?: SendMail;
 }
 
-export function createApp({ config, logger, db, notifier }: AppDeps): Express {
+export function createApp({ config, logger, db, notifier, mail }: AppDeps): Express {
   restartLimiterNumbering();
   const app = express();
   const metrics = createMetrics(config.METRICS_TOKEN, db, notifier);
@@ -86,7 +91,16 @@ export function createApp({ config, logger, db, notifier }: AppDeps): Express {
   const api = express.Router();
   api.use(recordBase);
   if (config.DOCS_ENABLED) api.use(docsRoutes());
-  api.use('/auth', recordBase, authRoutes(db, config));
+  const send = mail ?? createSmtpSender(config);
+  const dispatchMail = send
+    ? createDispatch(createMailDelivery(db, config, send), logger, notifier)
+    : undefined;
+  api.use(
+    '/auth',
+    recordBase,
+    registrationRoutes(db, config, dispatchMail),
+    authRoutes(db, config),
+  );
   api.use('/questions', recordBase, questionRoutes(db, config, notifier));
   // One allowance per signed-in user for everything that is not the questions API (which has its own).
   const otherLimit = perUserLimit(config.RATE_LIMIT_OTHER_PER_MIN);
@@ -94,7 +108,7 @@ export function createApp({ config, logger, db, notifier }: AppDeps): Express {
   api.use('/departments', recordBase, departmentRoutes(db, config, otherLimit));
   api.use('/notifications', recordBase, notificationRoutes(db, config, otherLimit));
   api.use('/keys', recordBase, keyRoutes(db, config, otherLimit));
-  api.use('/admin', recordBase, adminRoutes(db, config, otherLimit));
+  api.use('/admin', recordBase, adminRoutes(db, config, otherLimit, dispatchMail));
   // Probes come last in the file so the limiters above keep their numbers (a shared store names them by creation order).
   // One allowance per client address, not per user: nobody is signed in. A platform probe is a few calls a minute, so the
   // default (600) is far above that, and a flood is refused with a 429, which (unlike a 200 probe) is logged (F3).

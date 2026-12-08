@@ -163,7 +163,10 @@ describe('edit a user', () => {
     const u = world.users.authorA;
     await adminCall('patch', `/users/${u.id}`, { active: false });
     expect((await call(u, 'get', '/api/auth/me')).status).toBe(401);
-    expect((await login('authora@test.dev', PASSWORD)).status).toBe(401);
+    // the right password is answered with the reason (T-54); a wrong one is the same 401 as for a stranger
+    const told = await login('authora@test.dev', PASSWORD);
+    expect([told.status, told.body.error.code]).toEqual([403, 'ACCOUNT_DISABLED']);
+    expect((await login('authora@test.dev', 'wrong-password')).status).toBe(401);
   });
 
   it('an admin cannot deactivate themselves', async () => {
@@ -252,7 +255,7 @@ describe('restore a deleted user', () => {
     expect(res.body.user).toMatchObject({ id: u.id, active: false, role: 'AUTHOR' });
     expect(ids(await adminCall('get', '/users'))).toContain(u.id);
     expect(ids(await adminCall('get', '/users?deleted=true'))).not.toContain(u.id);
-    expect((await login('authorb@test.dev', PASSWORD)).status).toBe(401);
+    expect((await login('authorb@test.dev', PASSWORD)).status).toBe(403); // right password: told it is disabled (T-54)
 
     await adminCall('patch', `/users/${u.id}`, { active: true }).expect(200);
     expect((await login('authorb@test.dev', PASSWORD)).status).toBe(200); // same password as before

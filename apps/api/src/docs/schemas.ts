@@ -1,12 +1,14 @@
 import {
   createDepartmentSchema,
   createUserSchema,
+  rejectSchema,
   technologyBody,
   updateDepartmentSchema,
   updateUserSchema,
   userDepartmentsSchema,
 } from '../modules/admin/routes.js';
 import { loginSchema } from '../modules/auth/routes.js';
+import { registerSchema, resendSchema, verifyEmailSchema } from '../modules/registration/routes.js';
 import { createKeySchema } from '../modules/keys/keys.js';
 import { markReadSchema } from '../modules/notifications/routes.js';
 import { createSchema, patchSchema, reviewSchema } from '../modules/questions/routes.js';
@@ -41,7 +43,15 @@ export const schemas = {
       email: { type: 'string', format: 'email' },
       name: { type: 'string' },
       role: { enum: ['USER', 'AUTHOR', 'REVIEWER', 'ADMIN'] },
-      active: { type: 'boolean' },
+      active: {
+        type: 'boolean',
+        description: 'Derived: true exactly when `status` is `ACTIVE`',
+      },
+      status: {
+        enum: ['PENDING_VERIFICATION', 'PENDING_APPROVAL', 'ACTIVE', 'DISABLED', 'REJECTED'],
+        description:
+          'Where the account is: waiting for the email link, waiting for an admin, working, switched off by an admin, or turned down',
+      },
       departments: { type: 'array', items: ref('NamedRef') },
     },
   },
@@ -302,6 +312,10 @@ export const schemas = {
     },
   },
   LoginBody: bodySchema(loginSchema),
+  RegisterBody: bodySchema(registerSchema),
+  VerifyEmailBody: bodySchema(verifyEmailSchema),
+  ResendVerificationBody: bodySchema(resendSchema),
+  RejectUserBody: bodySchema(rejectSchema),
   CreateQuestionBody: bodySchema(createSchema),
   PatchQuestionBody: bodySchema(patchSchema),
   ReviewBody: bodySchema(reviewSchema),

@@ -115,6 +115,10 @@ const PUBLIC = new Set([
   'POST /api/auth/login',
   'POST /api/auth/refresh',
   'POST /api/auth/logout',
+  // Self-registration (T-54): public by nature. They check their own input (a one-time token) and answer 404 where mail is off.
+  'POST /api/auth/register',
+  'POST /api/auth/verify-email',
+  'POST /api/auth/resend-verification',
   // API docs describe the contract only and carry no data.
   'GET /api/openapi.json',
   'GET /api/docs',

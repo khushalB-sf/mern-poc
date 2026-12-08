@@ -63,9 +63,13 @@ export interface HistoryItem {
   note?: string | null;
 }
 
+export type UserStatus =
+  'PENDING_VERIFICATION' | 'PENDING_APPROVAL' | 'ACTIVE' | 'DISABLED' | 'REJECTED';
+
 /** A user as the admin screens see them. */
 export interface AdminUser extends User {
   active: boolean;
+  status: UserStatus;
   departments: DepartmentRef[];
 }
 

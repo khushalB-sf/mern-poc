@@ -17,3 +17,12 @@ export const login = (email: string, password: string) =>
   );
 
 export const logout = () => apiFetch<void>('/auth/logout', { method: 'POST' });
+
+export const register = (body: { name: string; email: string; password: string }) =>
+  apiFetch<{ message: string }>('/auth/register', { method: 'POST', body });
+
+export const verifyEmail = (token: string) =>
+  apiFetch<{ message: string }>('/auth/verify-email', { method: 'POST', body: { token } });
+
+export const resendVerification = (email: string) =>
+  apiFetch<{ message: string }>('/auth/resend-verification', { method: 'POST', body: { email } });

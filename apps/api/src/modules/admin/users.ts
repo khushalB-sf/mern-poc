@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import { Prisma } from '../../generated/prisma/client.js';
-import type { Role } from '../../generated/prisma/enums.js';
+import type { Role, UserStatus } from '../../generated/prisma/enums.js';
 import type { InputJsonValue } from '../../generated/prisma/internal/prismaNamespace.js';
 import type { Db, Queryable } from '../../db/prisma.js';
 import { AppError, badRequest, forbidden, notFound } from '../../http/errors.js';
@@ -18,6 +18,7 @@ const userSelect = {
   name: true,
   role: true,
   active: true,
+  status: true,
   grants: {
     where: { department: { deletedAt: null } },
     select: { department: { select: { id: true, name: true } } },
@@ -36,6 +37,7 @@ const toAdminUser = (u: UserRow) => {
     name: u.name,
     role: u.role,
     active: u.active,
+    status: u.status,
     departments,
   };
 };
@@ -61,6 +63,7 @@ export interface UserListQuery {
   q?: string | undefined;
   role?: Role | undefined;
   active?: boolean | undefined;
+  status?: UserStatus | undefined;
   /** Only people granted this department. */
   departmentId?: string | undefined;
   limit: number;
@@ -77,6 +80,7 @@ export async function listUsers(db: Db, f: UserListQuery = { limit: 50 }) {
       deletedAt: f.deleted ? { not: null } : null,
       ...(f.role && { role: f.role }),
       ...(f.active !== undefined && { active: f.active }),
+      ...(f.status && { status: f.status }),
       ...(f.departmentId && { grants: { some: { departmentId: f.departmentId } } }),
       ...(f.q && {
         OR: [
@@ -129,6 +133,8 @@ export async function createUser(db: Db, log: Logger, actor: AuthUser, input: Ne
           name: input.name,
           role: input.role,
           passwordHash,
+          // An admin vouches for the person: no email step, no approval step.
+          emailVerifiedAt: new Date(),
           grants: { create: departmentIds.map((departmentId) => ({ departmentId })) },
         },
         select: { id: true },
@@ -197,16 +203,35 @@ export async function updateUser(
 
       const data: Prisma.AppUserUpdateInput = {};
       const changed: Record<string, InputJsonValue> = {};
-      const set = <K extends 'name' | 'email' | 'active'>(k: K, v: UserPatch[K]) => {
+      const set = <K extends 'name' | 'email'>(k: K, v: UserPatch[K]) => {
         if (v !== undefined && v !== current[k]) {
           data[k] = v;
           // A name or an email is personal data and the trail never forgets: record that it changed, not what it was.
-          changed[k] = k === 'active' ? { from: current[k], to: v } : 'changed';
+          changed[k] = 'changed';
         }
       };
       set('name', patch.name);
       set('email', patch.email);
-      set('active', patch.active);
+      // Disable and enable are status changes (T-54): ACTIVE <-> DISABLED, with their own audit events. `active` follows by itself.
+      let statusEvent: 'USER_DISABLED' | 'USER_ENABLED' | undefined;
+      if (patch.active !== undefined && patch.active !== current.active) {
+        changed.active = { from: current.active, to: patch.active }; // the edit trail keeps saying what the edit changed
+        if (patch.active) {
+          // Switching a pending or rejected registration "on" would skip the decision; those go through approve.
+          if (current.status !== 'DISABLED') {
+            throw new AppError(
+              409,
+              'NOT_DISABLED',
+              'Only a disabled account can be enabled; use approve for a registration',
+            );
+          }
+          data.status = 'ACTIVE';
+          statusEvent = 'USER_ENABLED';
+        } else {
+          data.status = 'DISABLED';
+          statusEvent = 'USER_DISABLED';
+        }
+      }
       const roleChanged = patch.role !== undefined && patch.role !== current.role;
       if (roleChanged) data.role = patch.role!;
       if (passwordHash) data.passwordHash = passwordHash;
@@ -217,6 +242,13 @@ export async function updateUser(
           type: 'USER_ROLE_CHANGED',
           actorId: actor.id,
           payload: { userId: id, from: current.role, to: patch.role! },
+        });
+      }
+      if (statusEvent) {
+        await recordAudit(tx, log, {
+          type: statusEvent,
+          actorId: actor.id,
+          payload: { userId: id, from: current.status },
         });
       }
       if (Object.keys(changed).length > 0 || passwordHash) {
@@ -355,6 +387,44 @@ export async function setUserDepartments(
         payload: { userId: id, added, removed },
       });
     }
+    return loadUser(tx, id);
+  });
+}
+
+export type Decision = 'APPROVED' | 'REJECTED';
+
+/**
+ * An admin decides a registration (T-54). Approve: PENDING_APPROVAL (or a REJECTED one, changed their mind) to ACTIVE. Reject:
+ * PENDING_APPROVAL to REJECTED, which stays until an admin approves it: the email is not free to register again. The row is locked first,
+ * so two admins deciding at once are one decision and one 409, with one audit row.
+ */
+export async function decideRegistration(
+  db: Db,
+  log: Logger,
+  actor: AuthUser,
+  id: string,
+  decision: Decision,
+) {
+  return db.$transaction(async (tx) => {
+    const live = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM app_user WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    if (live.length === 0) throw notFound('User not found');
+    const current = await tx.appUser.findFirst({ where: { id, deletedAt: null } });
+    if (!current) throw notFound('User not found');
+    const allowed: UserStatus[] =
+      decision === 'APPROVED' ? ['PENDING_APPROVAL', 'REJECTED'] : ['PENDING_APPROVAL'];
+    if (!allowed.includes(current.status)) {
+      throw new AppError(409, 'NOT_PENDING', 'This registration is not waiting for a decision');
+    }
+    await tx.appUser.update({
+      where: { id },
+      data: { status: decision === 'APPROVED' ? 'ACTIVE' : 'REJECTED' },
+    });
+    await recordAudit(tx, log, {
+      type: decision === 'APPROVED' ? 'USER_APPROVED' : 'USER_REJECTED',
+      actorId: actor.id,
+      payload: { userId: id, from: current.status },
+    });
     return loadUser(tx, id);
   });
 }

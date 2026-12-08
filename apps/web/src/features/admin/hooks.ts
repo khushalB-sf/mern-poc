@@ -1,7 +1,9 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  approveUser,
   createDepartment,
   createUser,
+  rejectUser,
   deleteDepartment,
   deleteUser,
   getDepartmentImpact,
@@ -78,6 +80,19 @@ export const useChangeRole = () =>
 export const useCreateUser = () => useAdminMutation((u: NewUser) => createUser(u));
 export const useUpdateUser = () =>
   useAdminMutation(({ id, patch }: { id: string; patch: UserPatch }) => updateUser(id, patch));
+export const useApproveUser = () => useAdminMutation((id: string) => approveUser(id));
+export const useRejectUser = () =>
+  useAdminMutation(({ id, reason }: { id: string; reason: string }) => rejectUser(id, reason));
+/** Registrations waiting for a decision, for the badge in the side menu: the first page is plenty for a badge. */
+export const usePendingRegistrations = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['admin', 'users', 'pending-registrations'],
+    queryFn: ({ signal }) =>
+      listAdminUsers({ ...NO_USER_FILTERS, status: 'PENDING_APPROVAL' }, undefined, signal),
+    enabled,
+    staleTime: 60_000,
+    select: (d) => ({ count: d.items.filter((u) => u.status === 'PENDING_APPROVAL').length }),
+  });
 export const useDeleteUser = () => useAdminMutation((id: string) => deleteUser(id));
 export const useSetUserDepartments = () =>
   useAdminMutation(({ id, departmentIds }: { id: string; departmentIds: string[] }) =>
