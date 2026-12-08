@@ -1,0 +1,39 @@
+# TEMPORARY (removed in the next commit): proves upload-artifact@v7 -> download-artifact@v8 round-trips the publish job's artifact
+# exactly as ci.yml uses it (two files, name, no path, compression-level 0). ci.yml only does this on main.
+name: scratch-artifact
+on:
+  push:
+    branches: [chore/artifact-actions-v7-v8]
+permissions:
+  contents: read
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    outputs:
+      sum: ${{ steps.s.outputs.sum }}
+    steps:
+      - id: s
+        run: |
+          head -c 5000000 /dev/urandom > images.tar
+          echo "api sha256:abc" > image-ids.txt
+          echo "sum=$(cat images.tar image-ids.txt | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scanned-images
+          path: |
+            images.tar
+            image-ids.txt
+          retention-days: 1
+          compression-level: 0
+  down:
+    needs: up
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: scanned-images
+      - run: |
+          ls -l
+          got=$(cat images.tar image-ids.txt | sha256sum | cut -d' ' -f1)
+          echo "want ${{ needs.up.outputs.sum }}"; echo "got  $got"
+          [ "$got" = "${{ needs.up.outputs.sum }}" ]
