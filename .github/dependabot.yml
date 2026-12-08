@@ -16,6 +16,12 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # 1.10.0 broke tracing: the Azure and OpenTelemetry packages declare the peer range <1.10.0, so npm installs a second copy of
+      # the API next to theirs and the app's spans no longer reach the SDK (telemetry.exporter.test.ts fails). Drop this once their
+      # peer range allows 1.10.
+      - dependency-name: '@opentelemetry/api'
+        versions: ['>=1.10.0']
 
   - package-ecosystem: github-actions
     directory: /

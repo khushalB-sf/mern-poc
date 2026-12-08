@@ -64,7 +64,7 @@ jobs:
           echo "TAG=$tag" >> "$GITHUB_ENV"
       # The compose file and the script of the commit being deployed (full history, because the tag is a short hash): a rollback must
       # run the old version with the old compose file, not today's.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Use the files of that commit
