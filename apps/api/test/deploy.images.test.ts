@@ -120,7 +120,7 @@ describe('ci.yml publishes only what was checked, and only from main (T-46 subta
       /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n {8}run:[\s\S]*docker save/,
     );
     expect(images).toMatch(
-      /upload-artifact@v4\n {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,
+      /upload-artifact@v\d+\n {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,
     );
   });
   it('a newer push never cancels a run on main (it could stop halfway through publishing)', () => {
