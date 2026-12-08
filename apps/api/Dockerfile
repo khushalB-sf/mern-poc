@@ -2,7 +2,7 @@
 # Base images are pinned by digest (T-46): a tag moves, a digest does not, so two builds of one commit start from the same bytes.
 # The digest is the multi-arch index's (docker buildx imagetools inspect <tag>), so amd64 CI and an arm64 Mac both resolve it.
 # Dependabot (docker ecosystem) keeps the `tag@sha256` form current. Never paste a per-platform digest here.
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json apps/api/
@@ -31,7 +31,7 @@ ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA
 ENTRYPOINT ["./docker-migrate.sh"]
 
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
 ENV NODE_ENV=production
 # The client library may still look for libssl.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
