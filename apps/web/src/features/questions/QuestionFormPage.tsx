@@ -24,6 +24,16 @@ import { QuestionForm, type FormValues } from './QuestionForm';
 const EMPTY: FormValues = { text: '', answerNotes: '', tags: [], departmentId: '' };
 type FieldErrors = Partial<Record<keyof FormValues, string>>;
 
+/**
+ * 401: the client already tried to refresh. An admin disabling or deleting the account ends the session the same way an
+ * expiry does, so the message names both. The form stays mounted, so the typed text is still there to copy.
+ */
+const STATUS_MESSAGE: Record<number, string> = {
+  401: 'Your session has ended, or your account was disabled. Your text is still here: copy it, then sign in again.',
+  403: 'Your account has read-only access, so you cannot do this.',
+  429: 'Too many requests. Wait a moment, then try again.',
+};
+
 /** Turns an API failure into field errors and/or one message above the form. */
 function explain(e: unknown): { formError?: string; fields?: FieldErrors } {
   if (!(e instanceof ApiError))
@@ -52,9 +62,8 @@ function explain(e: unknown): { formError?: string; fields?: FieldErrors } {
             'This question no longer exists: someone deleted it while you were editing. Your changes were not saved.',
         };
   }
-  if (e.status === 403)
-    return { formError: 'Your account has read-only access, so you cannot do this.' };
-  if (e.status === 429) return { formError: 'Too many requests. Wait a moment, then try again.' };
+  const byStatus = STATUS_MESSAGE[e.status];
+  if (byStatus) return { formError: byStatus };
   return { formError: e.message };
 }
 

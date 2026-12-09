@@ -53,6 +53,29 @@ describe('add question', () => {
     expect(await screen.findByText('Question submitted for review')).toBeInTheDocument();
   });
 
+  it('an admin disabled the account before Submit: says why, and the typed text is still there', async () => {
+    const unauthorized = {
+      status: 401,
+      body: { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } },
+    };
+    const calls = mockApi({
+      ...baseHandlers,
+      'POST /api/questions': unauthorized,
+      'POST /api/auth/refresh': unauthorized, // the session family was revoked, so the retry path fails too
+    });
+    renderApp('/questions/new');
+    await fillQuestion('Typed just before the account was disabled');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+
+    expect(
+      await screen.findByText(/Your session has ended, or your account was disabled/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Question')).toHaveValue(
+      'Typed just before the account was disabled',
+    );
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/questions')).toHaveLength(1);
+  });
+
   it('a department deleted while the form was open: the message is on the department field', async () => {
     mockApi({
       ...baseHandlers,

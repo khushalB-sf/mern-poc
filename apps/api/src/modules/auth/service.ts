@@ -91,7 +91,7 @@ export function createAuthService(db: Db, config: Config) {
       }
 
       const user = await db.appUser.findUnique({ where: { id: row.userId } });
-      if (!user || !user.active) {
+      if (!user || !user.active || user.deletedAt) {
         await revokeFamily(row.familyId);
         throw unauthorized();
       }

@@ -40,6 +40,7 @@ export function requireAuth(db: Db, config: Config): RequestHandler {
         name: true,
         role: true,
         active: true,
+        deletedAt: true,
         refreshTokens: {
           where: { familyId: claims.sid, revokedAt: null, expiresAt: { gt: new Date() } },
           select: { id: true },
@@ -47,7 +48,8 @@ export function requireAuth(db: Db, config: Config): RequestHandler {
         },
       },
     });
-    if (!user || !user.active || user.refreshTokens.length === 0) throw unauthorized();
+    if (!user || !user.active || user.deletedAt || user.refreshTokens.length === 0)
+      throw unauthorized();
 
     req.user = {
       id: user.id,
