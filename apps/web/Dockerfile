@@ -2,7 +2,7 @@
 # Base images are pinned by digest (T-46): a tag moves, a digest does not, so two builds of one commit start from the same bytes.
 # The digest is the multi-arch index's (docker buildx imagetools inspect <tag>), so amd64 CI and an arm64 Mac both resolve it.
 # Dependabot (docker ecosystem) keeps the `tag@sha256` form current. Never paste a per-platform digest here.
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json apps/api/
