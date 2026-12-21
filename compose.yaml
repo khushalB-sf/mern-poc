@@ -157,7 +157,7 @@ services:
   # Optional local mail catcher (T-54): `docker compose --profile mail up -d`. Accepts any mail on 1025 and shows it at :8025; nothing is delivered.
   mailpit:
     profiles: ['mail']
-    image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+    image: axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     ports:
       - '127.0.0.1:8025:8025'
 
